@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>摸鱼塘 · 手感原型</title>
+<style>
+  :root {
+    --ink: #1d2a26;
+    --paper: #fbf8f0;
+    --accent: #e8573f;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #9fd3e6;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    color: var(--ink);
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    touch-action: none; overscroll-behavior: none;
+  }
+  canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* 顶部统计 */
+  #hud {
+    position: fixed; top: calc(10px + var(--safe-t)); left: 12px; right: 156px;
+    display: flex; gap: 8px; pointer-events: none; flex-wrap: wrap;
+  }
+  .chip {
+    background: rgba(251, 248, 240, .88); border-radius: 999px; padding: 6px 12px;
+    font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+    box-shadow: 0 1px 0 rgba(0,0,0,.08);
+  }
+  .chip b { font-size: 15px; margin-left: 4px; }
+  .chip.skunk b { color: var(--accent); }
+
+  /* 小地图 */
+  #minimap {
+    position: fixed; top: calc(10px + var(--safe-t)); right: 10px; width: 132px; height: 132px;
+    border-radius: 14px; border: 2px solid rgba(251,248,240,.9); box-shadow: 0 2px 10px rgba(0,0,0,.2);
+    cursor: pointer; touch-action: none;
+  }
+  /* 全图 */
+  #bigmap {
+    position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; background: rgba(29, 42, 38, .78); padding: 12px;
+  }
+  #bigmap canvas { max-width: 100%; max-height: 80vh; border-radius: 12px; border: 2px solid rgba(251,248,240,.9); }
+  #bigmap p { margin: 0; color: #fff; font-size: 13px; }
+
+  /* 提示文字 */
+  #hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(150px + var(--safe-b)); max-width: 86vw; text-align: center;
+    background: rgba(29, 42, 38, .72); color: #fff; padding: 8px 14px; border-radius: 10px;
+    font-size: 14px; line-height: 1.4; pointer-events: none; transition: opacity .2s;
+  }
+  #hint.warn { background: var(--accent); font-weight: 700; }
+  #hint:empty { opacity: 0; }
+
+  /* 蓄力条 */
+  #power {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    top: calc(118px + var(--safe-t)); width: min(88vw, 460px);
+    background: rgba(251, 248, 240, .92); border-radius: 14px; padding: 12px 14px 14px;
+    display: none; box-shadow: 0 4px 18px rgba(0,0,0,.18);
+  }
+  #power .row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+  #power .row em { font-style: normal; color: var(--accent); font-variant-numeric: tabular-nums; }
+  #powerBar { height: 26px; border-radius: 8px; background: rgba(29,42,38,.15); overflow: hidden; }
+  #powerBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffe08a, #ff9f1a, #e8573f); }
+  #power .ends { display: flex; justify-content: space-between; font-size: 11px; color: #5b6a6f; margin-top: 4px; }
+
+  /* 新手引导 */
+  #hint.guide { font-size: 17px; font-weight: 700; padding: 12px 18px; background: rgba(29,42,38,.88); border: 2px solid #ffd23f; }
+  #hint.guide.warn { background: var(--accent); }
+  #act.guide::after {
+    content: ""; position: absolute; inset: -14px; border-radius: 50%;
+    border: 4px solid #ffd23f; animation: ring 1s ease-out infinite; pointer-events: none;
+  }
+  @keyframes ring { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+
+  /* 搏鱼面板 */
+  #fight {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    top: calc(118px + var(--safe-t)); width: min(88vw, 460px);
+    background: rgba(251, 248, 240, .92); border-radius: 14px; padding: 12px 14px 14px;
+    display: none; box-shadow: 0 4px 18px rgba(0,0,0,.18);
+  }
+  #fight.shake { animation: shake .12s linear infinite; }
+  @keyframes shake { 0%{margin-left:-3px} 50%{margin-left:3px} 100%{margin-left:-3px} }
+  #fight .row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+  #fight .row em { font-style: normal; color: var(--accent); }
+  #tension {
+    position: relative; height: 26px; border-radius: 8px; overflow: hidden;
+    background: linear-gradient(90deg,
+      #c9d3d6 0%, #c9d3d6 12%,
+      #a9c4cf 12%, #a9c4cf 40%,
+      #4bbf73 40%, #4bbf73 72%,
+      #f2c14e 72%, #f2c14e 88%,
+      #e8573f 88%, #e8573f 100%);
+  }
+  #tension::before { content: "太松"; position: absolute; left: 4px; top: 5px; font-size: 11px; color: #5b6a6f; }
+  #tension::after { content: "要断"; position: absolute; right: 4px; top: 5px; font-size: 11px; color: #fff; }
+  #marker {
+    position: absolute; top: -2px; bottom: -2px; width: 6px; margin-left: -3px; left: 50%;
+    background: #1d2a26; border-radius: 3px; box-shadow: 0 0 0 2px #fff;
+  }
+  #stamina { height: 8px; border-radius: 4px; background: rgba(29,42,38,.15); margin-top: 10px; overflow: hidden; }
+  #stamina i { display: block; height: 100%; width: 100%; background: #3d8bfd; }
+
+  #fightTalk { margin-top: 10px; min-height: 24px; text-align: center; font-size: 17px; font-weight: 800; color: var(--ink); }
+  #fightTalk.pop { animation: talk .28s ease-out; }
+  @keyframes talk { from { transform: scale(.8); opacity: 0; } 60% { transform: scale(1.08); } }
+
+  /* 摇杆 */
+  #stickZone { position: fixed; left: 0; bottom: 0; width: 50vw; height: 48vh; }
+  #stick {
+    position: fixed; left: 28px; bottom: calc(28px + var(--safe-b)); width: 112px; height: 112px;
+    border-radius: 50%; background: rgba(251,248,240,.28); border: 2px solid rgba(251,248,240,.6);
+    pointer-events: none;
+  }
+  #knob {
+    position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+    border-radius: 50%; background: rgba(251,248,240,.9); box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  }
+
+  /* 主按钮 */
+  #act {
+    position: fixed; right: 26px; bottom: calc(34px + var(--safe-b)); width: 104px; height: 104px;
+    border-radius: 50%; border: 4px solid #fff; background: var(--accent); color: #fff;
+    font-size: 20px; font-weight: 800; letter-spacing: 1px; font-family: inherit;
+    box-shadow: 0 6px 0 #b23c29, 0 10px 18px rgba(0,0,0,.25); touch-action: none; cursor: pointer;
+  }
+  #act.down { transform: translateY(4px); box-shadow: 0 2px 0 #b23c29, 0 4px 8px rgba(0,0,0,.25); }
+  #act.pulse { animation: pulse .35s ease-in-out infinite; background: #ff9f1a; }
+  @keyframes pulse { 50% { transform: scale(1.1); } }
+
+  /* 副按钮：上船 / 下船，只在码头尽头出现 */
+  #act2 {
+    position: fixed; right: 44px; bottom: calc(156px + var(--safe-b)); width: 68px; height: 68px;
+    border-radius: 50%; border: 3px solid #fff; background: #2f7f8f; color: #fff;
+    font-size: 15px; font-weight: 800; font-family: inherit; display: none;
+    box-shadow: 0 4px 0 #1f5a66, 0 8px 14px rgba(0,0,0,.25); touch-action: none; cursor: pointer;
+  }
+
+  /* 结算卡片 */
+  #card {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(29, 42, 38, .45); padding: 20px;
+  }
+  #card .box {
+    width: min(86vw, 340px); background: var(--paper); border-radius: 18px; padding: 22px 20px 18px;
+    text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.3); animation: pop .22s ease-out;
+  }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+  #card .tag { display: inline-block; padding: 3px 10px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 700; }
+  #card h2 { margin: 10px 0 2px; font-size: 28px; }
+  #card .big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #card .sub { color: #5b6a6f; font-size: 14px; margin-top: 8px; line-height: 1.5; }
+  #card .rec { color: var(--accent); font-weight: 800; margin-top: 8px; }
+  #card svg { width: 150px; height: 80px; margin-top: 4px; }
+  #card .junk { font-size: 15px; color: #5b6a6f; margin: 10px 0 0; }
+  #card button {
+    margin-top: 16px; width: 100%; padding: 12px; border: 0; border-radius: 12px;
+    background: var(--ink); color: #fff; font-size: 16px; font-weight: 700; font-family: inherit; cursor: pointer;
+  }
+  #card.fail h2 { color: var(--accent); font-size: 34px; }
+
+  #toast {
+    position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%);
+    background: rgba(29,42,38,.8); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 14px;
+    opacity: 0; transition: opacity .25s; pointer-events: none;
+  }
+  #toast.on { opacity: 1; }
+
+  #keys {
+    position: fixed; left: 12px; bottom: 12px; font-size: 12px; color: rgba(29,42,38,.75);
+    background: rgba(251,248,240,.75); padding: 6px 10px; border-radius: 8px; display: none; pointer-events: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    #keys { display: block; }
+    #stick { display: none; }
+  }
+
+  /* 老板键：假表格 */
+  #boss { position: fixed; inset: 0; background: #fff; display: none; overflow: auto; z-index: 99;
+    font-family: "Segoe UI", Arial, "Microsoft YaHei", sans-serif; font-size: 13px; color: #222; }
+  #boss .bar { background: #217346; color: #fff; padding: 8px 14px; font-size: 13px; }
+  #boss .tools { background: #f3f3f3; border-bottom: 1px solid #d0d0d0; padding: 6px 14px; color: #555; }
+  #boss table { border-collapse: collapse; width: 100%; }
+  #boss td, #boss th { border: 1px solid #d9d9d9; padding: 4px 8px; text-align: right; white-space: nowrap; }
+  #boss th { background: #f3f3f3; font-weight: 400; color: #666; text-align: center; }
+  #boss td:first-child, #boss td:nth-child(2) { text-align: left; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <div class="chip">上鱼<b id="sCaught">0</b></div>
+  <div class="chip skunk">空军<b id="sSkunk">0</b></div>
+  <div class="chip skunk">连续空军<b id="sStreak">0</b></div>
+  <div class="chip">最大<b id="sBest">—</b></div>
+  <div class="chip">钓点<b id="sSpots">0/8</b></div>
+</div>
+
+<canvas id="minimap"></canvas>
+
+<div id="fight">
+  <div class="row"><span>线的张力</span><em id="fightMsg"></em></div>
+  <div id="tension"><div id="marker"></div></div>
+  <div class="row" style="margin:10px 0 0"><span>鱼的体力</span></div>
+  <div id="stamina"><i></i></div>
+  <div id="fightTalk"></div>
+</div>
+
+<div id="power">
+  <div class="row"><span>抛竿力度 · 松手抛出</span><em id="powerDist"></em></div>
+  <div id="powerBar"><i></i></div>
+  <div class="ends"><span>近</span><span>远</span></div>
+</div>
+<div id="hint"></div>
+<div id="toast"></div>
+
+<div id="stickZone"></div>
+<div id="stick"><div id="knob"></div></div>
+<button id="act">抛竿</button>
+<button id="act2">上船</button>
+<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 · M 地图 · Esc 老板键</div>
+
+<div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
+
+<div id="card"><div class="box" id="cardBox"></div></div>
+
+<div id="boss">
+  <div class="bar">Q3 数据汇总.xlsx — 已保存</div>
+  <div class="tools">文件　开始　插入　页面布局　公式　数据　审阅　视图</div>
+  <table id="bossTable"></table>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

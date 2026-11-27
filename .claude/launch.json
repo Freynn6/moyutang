@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fishing-prototype",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["fishing-prototype/server.mjs"],
+      "port": 5173
+    }
+  ]
+}
