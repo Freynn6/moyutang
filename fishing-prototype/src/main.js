@@ -1,158 +1,28 @@
 import * as THREE from 'three';
 import { FISH, RARITY, rollCatch, ROAST, FAIL_TITLE } from './fish.js';
+import { CREEL_MAX, priceOf, gearStats } from './economy.js';
+import { initPanel } from './panel.js';
+import {
+  BASIN, BOUND, BRIDGE_X, DOCKS, FALL, FAR_Z, HOUSES, HULL, ISLE, LAKE, NORTH, PIER_BZ, PIER_HALF, PIER_LEN, PIER_X, POND_R, RIVER_DEEP, RIVER_ROAD, ROADS, SHED, SHOP, SHOPS, SPOTS, STEPS_X, STREAM_BRIDGE_Z, STREAM_HW, TOWER_Z, WILD, WRECK, bankZ, clamp, clampToWater, distToRoad, inBasin, inStream, isleK, landOK, nearWater, onPierAt, roadZ, spotAt, streamX, waterAt,
+} from './world.js';
 
 // ───────────────────────── 常量 ─────────────────────────
-const POND_R = 14; // 水塘半径
 const CAST_MIN = 4;
 const CAST_MAX = 36;
 const WALK_SPEED = 5.5;
 
 // 张力条分区（与 index.html 里的渐变一致）
 const Z_SLACK = 0.12; // 低于此值：太松，会脱钩
-const Z_GREEN_LO = 0.4;
-const Z_GREEN_HI = 0.72;
 const Z_RED = 0.88; // 高于此值：要断线
-const SNAP_TIME = 0.9;
 const UNHOOK_TIME = 1.2;
 
 const S = { IDLE: 0, CHARGE: 1, FLY: 2, WAIT: 3, BITE: 4, FIGHT: 5, RESULT: 6 };
 
 const $ = (id) => document.getElementById(id);
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a, b) => a + Math.random() * (b - a);
 const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const isTouch = matchMedia('(pointer: coarse)').matches;
-
-// ───────────────────────── 世界布局 ─────────────────────────
-// 北 = -z。长江自西向东横贯北侧。南岸从西到东五段：芦苇荡、支流河口、村口渔场、老镇、大桥下。
-// 江上三处要开船才到得了：江心洲、沉船浅滩、对岸江滩。
-const BOUND = { x0: -450, x1: 450, z0: -90, z1: 72 };
-const bankZ = (x) => -52 + 3 * Math.sin(x / 30); // 长江南岸线
-const FAR_Z = -235; // 长江北岸
-const RIVER_DEEP = 65; // 离岸这么远就算到了深水区
-const PIER_X = 20, PIER_HALF = 1.8, PIER_LEN = 28; // 伸进江里的码头
-const PIER_BZ = bankZ(PIER_X);
-const onPierAt = (x, z) => Math.abs(x - PIER_X) <= PIER_HALF + 0.4 && z < PIER_BZ + 2 && z > PIER_BZ - PIER_LEN - 0.4;
-
-const WILD = { x: -360, z: -4, r: 9 }; // 芦苇荡深处的野塘
-const STREAM_HW = 3; // 支流小河：从瀑布潭向北流进长江
-const streamX = (z) => -200 + 5 * Math.sin(z / 13);
-const FALL = { x: streamX(48), z: 48, r: 8 }; // 瀑布潭
-const STREAM_BRIDGE_Z = bankZ(-200) + 6;
-const inStream = (x, z, m) => z < FALL.z && z > bankZ(x) - 1 && Math.abs(x - streamX(z)) < STREAM_HW + m;
-const BASIN = { x0: 282, x1: 298, z1: bankZ(290) + 20 }; // 废弃船厂的船坞
-const inBasin = (x, z, m) => x > BASIN.x0 - m && x < BASIN.x1 + m && z < BASIN.z1 + m && z > bankZ(x) - 1;
-const SHED = { x: 316, z: bankZ(290) + 14 };
-const HULL = { x: 268, z: bankZ(268) + 5 };
-const ISLE = { x: -60, z: -150, a: 42, b: 15 }; // 江心洲（椭圆）
-const isleK = (x, z) => Math.hypot((x - ISLE.x) / ISLE.a, (z - ISLE.z) / ISLE.b);
-const LAKE = { x: -74, z: -150, r: 6 }; // 洲上的小湖
-const NORTH = { x0: -250, x1: -100, z0: FAR_Z - 9, z1: FAR_Z - 1 }; // 对岸江滩
-const WRECK = { x: 130, z: -178 };
-const BRIDGE_X = 390;
-const TOWER_Z = [PIER_BZ - 48, FAR_Z + 48];
-const STEPS_X = 215; // 老镇的石阶码头
-const HOUSES = [];
-for (let k = 0; k < 6; k++) for (const row of [15, 30]) { const x = 182 + k * 13 + (row === 30 ? 5 : 0); HOUSES.push({ x, z: bankZ(x) + row }); }
-
-// 能上下船的地方：moor=船停的位置，land=人下船后站的位置
-const DOCKS = [
-  { moor: [PIER_X + PIER_HALF + 1.6, PIER_BZ - PIER_LEN + 4], land: [PIER_X, PIER_BZ - PIER_LEN + 4] },
-  { moor: [-45, -132.5], land: [-45, -138] },
-  { moor: [-175, FAR_Z + 3.5], land: [-175, FAR_Z - 1.8] },
-  { moor: [STEPS_X, bankZ(STEPS_X) - 4.2], land: [STEPS_X, bankZ(STEPS_X) + 1.6] },
-];
-
-// 隐藏钓点：走近或者抛进去就算发现，各有一种别处钓不到的鱼
-const SPOTS = [
-  { id: 'wild', name: '芦苇野塘', x: WILD.x, z: WILD.z, r: WILD.r },
-  { id: 'fall', name: '瀑布潭', x: FALL.x, z: FALL.z, r: FALL.r },
-  { id: 'steps', name: '石阶回水湾', x: STEPS_X, z: bankZ(STEPS_X) - 9, r: 14 },
-  { id: 'basin', name: '废弃船坞', x: 290, z: bankZ(290) + 9, r: 11 },
-  { id: 'bridge', name: '桥墩深槽', x: BRIDGE_X, z: bankZ(BRIDGE_X) - 20, r: 20 },
-  { id: 'lake', name: '洲心小湖', x: LAKE.x, z: LAKE.z, r: LAKE.r },
-  { id: 'wreck', name: '沉船浅滩', x: WRECK.x, z: WRECK.z, r: 17 },
-  { id: 'north', name: '对岸江滩', x: -175, z: FAR_Z + 16, r: 18 },
-];
-const spotAt = (x, z) => { for (const sp of SPOTS) if (Math.hypot(x - sp.x, z - sp.z) <= sp.r) return sp.id; return null; };
-
-// 路
-const roadZ = (x) => { const d = Math.abs(x - 290); return bankZ(x) + 6 + (d < 12 ? 22 : d < 28 ? (22 * (28 - d)) / 16 : 0); }; // 沿江步道，绕开船坞
-const RIVER_ROAD = [];
-for (let x = -440; x <= 440; x += 10) RIVER_ROAD.push([x, roadZ(x)]);
-const ROADS = [
-  [[0, 22], [16, 20], [24, 4], [23, -22], [PIER_X, PIER_BZ + 6]], // 渔场到码头
-  RIVER_ROAD,
-  [[-360, roadZ(-360)], [-363, -32], [-357, -15]], // 芦苇荡里的栈道
-  [[-189, roadZ(-189)], [-188, -20], [-192, 5], [-190, 30], [-193, 41]], // 沿小河去瀑布
-  [[172, roadZ(172)], [172, bankZ(172) + 22.5], [262, bankZ(262) + 22.5]], // 老街
-];
-
-// 某个点是不是能下钩的水面；返回水域、深度（0=贴岸，1=深水）、所在隐藏钓点
-function waterAt(x, z) {
-  let w = null, d;
-  if ((d = Math.hypot(x, z)) <= POND_R - 0.4) w = { id: 'pond', depth: 1 - d / POND_R, c: [0, 0, POND_R] };
-  else if ((d = Math.hypot(x - WILD.x, z - WILD.z)) <= WILD.r - 0.4) w = { id: 'wild', depth: 1 - d / WILD.r, c: [WILD.x, WILD.z, WILD.r] };
-  else if ((d = Math.hypot(x - LAKE.x, z - LAKE.z)) <= LAKE.r - 0.4) w = { id: 'wild', depth: 1 - d / LAKE.r, c: [LAKE.x, LAKE.z, LAKE.r] };
-  else if (Math.hypot(x - FALL.x, z - FALL.z) <= FALL.r - 0.4) w = { id: 'stream', depth: 0.2, c: [FALL.x, FALL.z, FALL.r] };
-  else if (inStream(x, z, -0.4)) w = { id: 'stream', depth: 0.2, narrow: true };
-  else if (inBasin(x, z, -0.4)) w = { id: 'river', depth: 0.15, narrow: true };
-  else {
-    const off = bankZ(x) - z;
-    if (off >= 0.4 && z > FAR_Z + 0.6 && !onPierAt(x, z) && isleK(x, z) > 1.03) w = { id: 'river', depth: clamp(Math.min(off, z - FAR_Z) / RIVER_DEEP, 0, 1) };
-  }
-  if (w) w.spot = spotAt(x, z);
-  return w;
-}
-// 把一个点收进 w 这片水里（搏鱼时浮漂不能跑上岸）；收不进去返回 null
-function clampToWater(w, x, z, margin) {
-  if (w.c) {
-    const dx = x - w.c[0], dz = z - w.c[1], l = Math.hypot(dx, dz), m = w.c[2] - margin;
-    return l > m ? [w.c[0] + (dx * m) / l, w.c[1] + (dz * m) / l] : [x, z];
-  }
-  let t = waterAt(x, z);
-  if (t && t.id === w.id) return [x, z];
-  if (w.id === 'river' && !w.narrow) {
-    z = clamp(z, FAR_Z + margin, bankZ(x) - margin);
-    t = waterAt(x, z);
-    if (t && t.id === 'river') return [x, z];
-  }
-  return null;
-}
-function nearWater(x, z) {
-  return Math.hypot(x, z) < POND_R + 6 || z - bankZ(x) < 6 || Math.hypot(x - WILD.x, z - WILD.z) < WILD.r + 6 ||
-    Math.hypot(x - FALL.x, z - FALL.z) < FALL.r + 6 || inStream(x, z, 6) || inBasin(x, z, 6);
-}
-function distToRoad(x, z) {
-  let best = 1e9;
-  for (const road of ROADS) {
-    for (let i = 0; i < road.length - 1; i++) {
-      const [ax, az] = road[i], [bx, bz] = road[i + 1];
-      const t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1);
-      best = Math.min(best, Math.hypot(x - (ax + (bx - ax) * t), z - (az + (bz - az) * t)));
-    }
-  }
-  return best;
-}
-// 人能不能站在这个点上
-function landOK(x, z) {
-  if (isleK(x, z) < 0.93) return Math.hypot(x - LAKE.x, z - LAKE.z) >= LAKE.r + 0.7; // 江心洲
-  if (x >= NORTH.x0 && x <= NORTH.x1 && z >= NORTH.z0 && z <= NORTH.z1) return true; // 对岸江滩
-  if (Math.abs(x - PIER_X) <= PIER_HALF && z <= PIER_BZ + 2 && z >= PIER_BZ - PIER_LEN + 0.6) return true; // 码头
-  if (x < BOUND.x0 || x > BOUND.x1 || z > BOUND.z1 || z < bankZ(x) + 0.7) return false;
-  if (Math.hypot(x, z) < POND_R + 0.7) return false;
-  if (Math.hypot(x - WILD.x, z - WILD.z) < WILD.r + 0.7) return false;
-  if (Math.hypot(x - FALL.x, z - FALL.z) < FALL.r + 0.7) return false;
-  if (Math.abs(x - FALL.x) < 17.5 && z > FALL.z + FALL.r + 0.6) return false; // 瀑布后面的崖壁
-  if (inStream(x, z, 0.7) && Math.abs(z - STREAM_BRIDGE_Z) > 1.5) return false; // 小河只能从桥上过
-  if (inBasin(x, z, 0.7)) return false;
-  if (Math.hypot(x - SHOP_POS.x, z - SHOP_POS.y) < 3.4) return false;
-  if (Math.abs(x - SHED.x) < 8.7 && Math.abs(z - SHED.z) < 5.7) return false;
-  if (Math.hypot(x - HULL.x, z - HULL.z) < 4.6) return false;
-  for (const h of HOUSES) if (Math.abs(x - h.x) < 4.7 && Math.abs(z - h.z) < 3.7) return false;
-  return true;
-}
 
 // 固定种子的随机数，保证每次打开场景布置一样
 let seed = 20261123;
@@ -164,7 +34,7 @@ function srand() {
 // ───────────────────────── 存档（原型阶段放本地） ─────────────────────────
 const SAVE_KEY = 'moyutang_proto_v1';
 const save = Object.assign(
-  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '' },
+  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 } },
   JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'),
 );
 function persist() {
@@ -176,6 +46,8 @@ function refreshHud() {
   $('sSkunk').textContent = save.skunk;
   $('sStreak').textContent = save.streak;
   $('sBest').textContent = save.best ? `${save.best.name} ${jin(save.best.kg)}` : '—';
+  $('sCoin').textContent = save.coins;
+  $('bagBtn').textContent = `背包 ${save.creel.length}/${CREEL_MAX}`;
   $('sSpots').textContent = `${SPOTS.filter((sp) => save.spots[sp.id]).length}/${SPOTS.length}`;
 }
 
@@ -787,6 +659,7 @@ signPost('芦苇荡', -276, roadZ(-276) + 2.5, Math.PI);
 signPost('野塘 ↑', -357, roadZ(-360) + 3, Math.PI);
 signPost('瀑布 →', -186, roadZ(-186) + 3, Math.PI);
 signPost('瀑布潭', FALL.x + 10.5, FALL.z - 6, Math.PI);
+signPost('渔具店', SHOPS[1].x - 5.5, SHOPS[1].z + 4.2, 0);
 signPost('老街', 168, bankZ(168) + 20, Math.PI * 0.5);
 signPost('石阶码头', STEPS_X + 6, bankZ(STEPS_X) + 3.5, Math.PI);
 signPost('船厂', 276, roadZ(276) - 3, Math.PI);
@@ -908,12 +781,27 @@ function ripple(x, z, size = 1) {
   m.userData.t = 0; m.userData.size = size;
 }
 
+// ───────────────────────── 装备与背包面板 ─────────────────────────
+let gs = gearStats(save.gear);
+// 装备变了：重算数值，并把张力条的颜色分区画成新的宽度
+function applyGear() {
+  gs = gearStats(save.gear);
+  const p = (v) => (v * 100).toFixed(1) + '%';
+  $('tension').style.background = `linear-gradient(90deg, #c9d3d6 0%, #c9d3d6 ${p(Z_SLACK)}, #a9c4cf ${p(Z_SLACK)}, #a9c4cf ${p(gs.greenLo)}, ` +
+    `#4bbf73 ${p(gs.greenLo)}, #4bbf73 ${p(gs.greenHi)}, #f2c14e ${p(gs.greenHi)}, #f2c14e ${p(Z_RED)}, #e8573f ${p(Z_RED)}, #e8573f 100%)`;
+}
+applyGear();
+const shopNear = () => (aboard ? null : SHOPS.find((sh) => Math.hypot(player.position.x - sh.x, player.position.z - sh.z) < sh.r)) || null;
+const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast });
+$('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) panel.toggle(); });
+
 // ───────────────────────── 输入 ─────────────────────────
 const keys = {};
 const stick = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
 let holding = false; // 主按钮是否按住
 
 addEventListener('keydown', (e) => {
+  if (panel.isOpen) { if (e.code === 'Escape' || e.code === 'KeyB') panel.close(); return; }
   if (e.code === 'Escape') { toggleBoss(); return; }
   if (bossOn) return;
   if (e.code === 'Space' || e.code === 'Enter') {
@@ -923,6 +811,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyE' && !e.repeat) { act2Action(); return; }
   if (e.code === 'KeyM' && !e.repeat) { toggleBigMap(); return; }
+  if (e.code === 'KeyB' && !e.repeat) { if (state === S.IDLE) panel.open(); return; }
   keys[e.code] = true;
 });
 addEventListener('keyup', (e) => {
@@ -1031,7 +920,7 @@ const BASE_TITLE = document.title;
 function setTitle(t) { if (!bossOn) document.title = t; }
 
 function actDown() {
-  if (bossOn) return;
+  if (bossOn || panel.isOpen) return;
   holding = true;
   actEl.classList.add('down');
   if (state === S.IDLE) {
@@ -1060,6 +949,7 @@ const dockNear = () => DOCKS.find((d) => Math.hypot(player.position.x - d.moor[0
 function act2Action() {
   if (state !== S.IDLE || bossOn) return;
   if (aboard || nearBoat()) toggleBoat();
+  else if (shopNear()) panel.open('creel');
   else riding = !riding;
 }
 function toggleBoat() {
@@ -1119,7 +1009,7 @@ function onLand() {
   ripple(bobPos.x, bobPos.z, 1.3);
   vibrate(15);
   if (w.spot) discover(w.spot);
-  let roll = rollCatch(w.depth, w.id, w.spot);
+  let roll = rollCatch(w.depth, w.id, w.spot, gs.bait);
   roll.w = w;
   if (tut()) {
     // 引导中的第一条鱼：必定是一条好钓的鲫鱼，没有假口，刺鱼窗口很宽
@@ -1221,12 +1111,12 @@ function updateFight(dt) {
   let drain;
   if (f.tension > Z_RED) { drain = 1.3; f.redT += dt; } else f.redT = Math.max(0, f.redT - dt * 2);
   if (f.tension < Z_SLACK) { drain = -0.5; f.slackT += dt; } else f.slackT = Math.max(0, f.slackT - dt * 2);
-  if (f.tension >= Z_SLACK && f.tension < Z_GREEN_LO) drain = -0.25;
-  else if (f.tension >= Z_GREEN_LO && f.tension <= Z_GREEN_HI) drain = 1;
-  else if (f.tension > Z_GREEN_HI && f.tension <= Z_RED) drain = 1.3;
-  f.stamina = clamp(f.stamina - drain * dt, 0, f.max);
+  if (f.tension >= Z_SLACK && f.tension < gs.greenLo) drain = -0.25;
+  else if (f.tension >= gs.greenLo && f.tension <= gs.greenHi) drain = 1;
+  else if (f.tension > gs.greenHi && f.tension <= Z_RED) drain = 1.3;
+  f.stamina = clamp(f.stamina - drain * (drain > 0 ? gs.drain : 1) * dt, 0, f.max);
 
-  if (f.redT > SNAP_TIME) return fail('snap');
+  if (f.redT > gs.snapTime) return fail('snap');
   if (f.slackT > UNHOOK_TIME) return fail('unhook');
   if (f.stamina <= 0) {
     if (f.roll.kind === 'junk') return fail('junk', f.roll.item);
@@ -1274,6 +1164,13 @@ function success(roll) {
   const isRecord = roll.kg > old;
   if (isRecord) save.records[f.id] = roll.kg;
   if (!save.best || roll.kg > save.best.kg) save.best = { name: f.name, kg: roll.kg };
+  save.counts[f.id] = (save.counts[f.id] || 0) + 1;
+  // 鱼护：保护鱼类放流；鱼护满了也只能放掉
+  const price = priceOf(f, roll.kg);
+  let keep;
+  if (f.protect) keep = '';
+  else if (save.creel.length >= CREEL_MAX) keep = '鱼护满了，这条只好放了。先去店里把鱼卖掉';
+  else { save.creel.push({ id: f.id, kg: roll.kg, price }); keep = `值 ${price} 金币 · 已放进鱼护 ${save.creel.length}/${CREEL_MAX}`; }
   persist(); refreshHud();
   vibrate([40, 60, 120]);
   const rar = RARITY[f.rarity];
@@ -1290,7 +1187,7 @@ function success(roll) {
     <h2>${f.name}</h2>
     <div class="big">${jin(roll.kg)} · ${roll.cm.toFixed(0)} cm</div>
     <div class="sub">${cheer}</div>
-    ${f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : ''}
+    ${f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : `<div class="sub">${keep}</div>`}
     ${isRecord ? `<div class="rec">${old ? '刷新个人纪录！' : '首次钓到！'}</div>` : `<div class="sub">个人纪录 ${jin(old)}</div>`}
     <button id="cardBtn">再来一竿</button>`);
   endCast();
@@ -1516,6 +1413,7 @@ function angLerp(a, b, t) {
 }
 
 function updateMove(dt) {
+  if (panel.isOpen) { walkPhase = 0; return false; }
   let ix = stick.x, iy = stick.y;
   if (keys.KeyA || keys.ArrowLeft) ix -= 1;
   if (keys.KeyD || keys.ArrowRight) ix += 1;
@@ -1662,6 +1560,7 @@ function update(dt, time) {
   if (state === S.IDLE) {
     if (aboard) { if (dockNear()) a2 = '下船'; }
     else if (nearBoat()) a2 = '上船';
+    else if (shopNear()) a2 = '进店';
     else a2 = riding ? '下车' : '骑车';
   }
   act2El.style.display = a2 ? 'block' : 'none';
@@ -1747,4 +1646,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, panel, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };

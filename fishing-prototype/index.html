@@ -145,6 +145,40 @@
     box-shadow: 0 4px 0 #1f5a66, 0 8px 14px rgba(0,0,0,.25); touch-action: none; cursor: pointer;
   }
 
+  .chip.coin b { color: #b7791f; }
+  /* 背包按钮：小地图下面 */
+  #bagBtn {
+    position: fixed; top: calc(150px + var(--safe-t)); right: 10px; width: 132px; padding: 7px 0;
+    border: 0; border-radius: 10px; background: rgba(251,248,240,.9); color: var(--ink);
+    font-size: 13px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 rgba(0,0,0,.1); cursor: pointer; touch-action: none;
+  }
+  /* 背包面板 */
+  #panel { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.5); padding: 14px; }
+  #panel .pbox { width: min(94vw, 460px); max-height: 86vh; display: flex; flex-direction: column; background: var(--paper); border-radius: 18px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+  #ptabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  #ptabs button { flex: 1; padding: 9px 0; border: 0; border-radius: 10px; background: rgba(29,42,38,.08); font: inherit; font-weight: 700; font-size: 15px; color: var(--ink); cursor: pointer; }
+  #ptabs button.on { background: var(--ink); color: #fff; }
+  #pbody { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .phead { font-size: 14px; color: #5b6a6f; margin-bottom: 8px; }
+  .phead b { color: var(--ink); font-size: 16px; }
+  .plist { overflow-y: auto; min-height: 60px; flex: 1; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .pempty { color: #5b6a6f; font-size: 14px; padding: 18px 4px; line-height: 1.6; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid rgba(29,42,38,.08); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .prow b { flex: 1; } .prow span { color: #5b6a6f; } .prow em { font-style: normal; font-weight: 700; color: #b7791f; min-width: 74px; text-align: right; }
+  .dotc { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .pbtn, #pclose { margin-top: 10px; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: var(--accent); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+  #pclose { background: rgba(29,42,38,.1); color: var(--ink); }
+  .pbtn:disabled { background: rgba(29,42,38,.25); }
+  .pgear { position: relative; padding: 10px 104px 10px 2px; border-bottom: 1px solid rgba(29,42,38,.08); }
+  .pgear b { font-size: 15px; } .pgear i { font-style: normal; color: #b7791f; margin-left: 8px; letter-spacing: 1px; font-size: 12px; }
+  .pgear p { margin: 4px 0 0; font-size: 12.5px; color: #5b6a6f; line-height: 1.5; }
+  .pbuy { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 94px; padding: 9px 0; border: 0; border-radius: 10px; background: #2f7f8f; color: #fff; font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .pbuy:disabled { background: rgba(29,42,38,.2); }
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+  .pcard { border: 2px solid rgba(29,42,38,.15); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .pcard b { font-size: 14px; } .pcard span { font-size: 11.5px; color: #5b6a6f; }
+  .pcard.none { border-style: dashed; opacity: .65; }
+
   /* 结算卡片 */
   #card {
     position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -207,6 +241,7 @@
   <div class="chip skunk">连续空军<b id="sStreak">0</b></div>
   <div class="chip">最大<b id="sBest">—</b></div>
   <div class="chip">钓点<b id="sSpots">0/8</b></div>
+  <div class="chip coin">金币<b id="sCoin">0</b></div>
 </div>
 
 <canvas id="minimap"></canvas>
@@ -231,11 +266,18 @@
 <div id="stick"><div id="knob"></div></div>
 <button id="act">抛竿</button>
 <button id="act2">上船</button>
-<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 · M 地图 · Esc 老板键</div>
+<button id="bagBtn">背包 0/30</button>
+<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 · B 背包 · M 地图 · Esc 老板键</div>
 
 <div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
 
 <div id="card"><div class="box" id="cardBox"></div></div>
+
+<div id="panel"><div class="pbox">
+  <div id="ptabs"></div>
+  <div id="pbody"></div>
+  <button id="pclose">关闭</button>
+</div></div>
 
 <div id="boss">
   <div class="bar">Q3 数据汇总.xlsx — 已保存</div>
