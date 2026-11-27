@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FISH, RARITY, rollCatch, ROAST, FAIL_TITLE } from './fish.js';
 import { CREEL_MAX, priceOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
+import { CAPITALS, WEATHER_NAME, BAND_NAME, timeBand, fetchWeather, fishFactor, biteFactor, noBiteDelta, fishReport } from './env.js';
 import {
   BASIN, BOUND, BRIDGE_X, DOCKS, FALL, FAR_Z, HOUSES, HULL, ISLE, LAKE, NORTH, PIER_BZ, PIER_HALF, PIER_LEN, PIER_X, POND_R, RIVER_DEEP, RIVER_ROAD, ROADS, SHED, SHOP, SHOPS, SPOTS, STEPS_X, STREAM_BRIDGE_Z, STREAM_HW, TOWER_Z, WILD, WRECK, bankZ, clamp, clampToWater, distToRoad, inBasin, inStream, isleK, landOK, nearWater, onPierAt, roadZ, spotAt, streamX, waterAt,
 } from './world.js';
@@ -34,7 +35,7 @@ function srand() {
 // ───────────────────────── 存档（原型阶段放本地） ─────────────────────────
 const SAVE_KEY = 'moyutang_proto_v1';
 const save = Object.assign(
-  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 } },
+  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 }, province: '湖北', provinceSet: false },
   JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'),
 );
 function persist() {
@@ -63,7 +64,8 @@ scene.fog = new THREE.Fog(SKY, 90, 560); // 雾拉远，才能看见对岸的山
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 
-scene.add(new THREE.HemisphereLight('#eaf6ff', '#6f8f5a', 1.15));
+const hemi = new THREE.HemisphereLight('#eaf6ff', '#6f8f5a', 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff3d6', 1.6);
 sun.position.set(30, 50, 20);
 scene.add(sun);
@@ -77,27 +79,33 @@ scene.add(ground);
 
 // 水面着色器：色带流动 + 岸边泡沫。aEdge 是每个顶点离岸的程度（0=水心，1=岸边）
 const uTime = { value: 0 };
+const uDim = { value: 1 }; // 天色：夜里和阴雨天水面变暗
+// 水面是自己写的着色器，不会自动起雾，这里手动把远处的水融进天色里
+const uFogColor = { value: new THREE.Vector3(0.66, 0.85, 0.92) }, uFogNear = { value: 90 }, uFogFar = { value: 560 };
 function makeWaterMat(flow, deep = [0.13, 0.42, 0.55], shallow = [0.33, 0.7, 0.74], scale = 1) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
-      uTime, uFlow: { value: flow }, uScale: { value: scale },
+      uTime, uDim, uFogColor, uFogNear, uFogFar, uFlow: { value: flow }, uScale: { value: scale },
       uDeep: { value: new THREE.Vector3(...deep) }, uShallow: { value: new THREE.Vector3(...shallow) },
     },
     vertexShader: /* glsl */ `
       attribute float aEdge;
-      varying float vEdge; varying vec2 vW;
+      varying float vEdge; varying vec2 vW; varying float vDepth;
       void main() {
         vEdge = aEdge;
         vec4 w = modelMatrix * vec4(position, 1.0);
         vW = w.xz;
-        gl_Position = projectionMatrix * viewMatrix * w;
+        vec4 mv = viewMatrix * w;
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       precision mediump float;
       uniform float uTime; uniform float uFlow; uniform float uScale;
-      uniform vec3 uDeep; uniform vec3 uShallow;
-      varying float vEdge; varying vec2 vW;
+      uniform vec3 uDeep; uniform vec3 uShallow; uniform float uDim;
+      uniform vec3 uFogColor; uniform float uFogNear; uniform float uFogFar;
+      varying float vEdge; varying vec2 vW; varying float vDepth;
       void main() {
         vec2 p = (vW - vec2(uTime * uFlow, 0.0)) * uScale;
         vec3 col = mix(uDeep, uShallow, smoothstep(0.35, 1.0, vEdge));
@@ -108,7 +116,7 @@ function makeWaterMat(flow, deep = [0.13, 0.42, 0.55], shallow = [0.33, 0.7, 0.7
         col += glint * 0.25;
         float foam = smoothstep(0.94, 0.975, vEdge + 0.015 * sin(vW.x * 1.7 + vW.y * 1.3 + uTime * 1.6));
         col = mix(col, vec3(0.93, 0.97, 0.96), foam * 0.75);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(mix(col * uDim, uFogColor, smoothstep(uFogNear, uFogFar, vDepth)), 1.0);
       }`,
   });
 }
@@ -159,7 +167,8 @@ scene.add(water);
   const bg = new THREE.BufferGeometry();
   bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
   bg.setIndex(bi);
-  const rbank = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ color: '#c9b98a', side: THREE.DoubleSide }));
+  bg.computeVertexNormals();
+  const rbank = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ color: '#c9b98a', side: THREE.DoubleSide }));
   rbank.frustumCulled = false;
   scene.add(rbank);
 }
@@ -180,7 +189,8 @@ scene.add(water);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
-  const roads = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#d9c9a0', side: THREE.DoubleSide }));
+  g.computeVertexNormals();
+  const roads = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#d9c9a0', side: THREE.DoubleSide }));
   roads.frustumCulled = false;
   scene.add(roads);
 }
@@ -571,7 +581,8 @@ const boxAt = (w, h, d, color, x, y, z) => {
   const bg = new THREE.BufferGeometry();
   bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
   bg.setIndex(bi);
-  const sbank = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ color: '#c9b98a', side: THREE.DoubleSide }));
+  bg.computeVertexNormals();
+  const sbank = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ color: '#c9b98a', side: THREE.DoubleSide }));
   sbank.frustumCulled = false;
   scene.add(stream, sbank);
   boxAt(STREAM_HW * 2 + 4, 0.3, 3.4, '#9a7447', streamX(STREAM_BRIDGE_Z), 0.2, STREAM_BRIDGE_Z); // 小桥
@@ -920,7 +931,7 @@ const BASE_TITLE = document.title;
 function setTitle(t) { if (!bossOn) document.title = t; }
 
 function actDown() {
-  if (bossOn || panel.isOpen) return;
+  if (bossOn || panel.isOpen || envOpen) return;
   holding = true;
   actEl.classList.add('down');
   if (state === S.IDLE) {
@@ -1009,7 +1020,7 @@ function onLand() {
   ripple(bobPos.x, bobPos.z, 1.3);
   vibrate(15);
   if (w.spot) discover(w.spot);
-  let roll = rollCatch(w.depth, w.id, w.spot, gs.bait);
+  let roll = rollCatch(w.depth, w.id, w.spot, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur));
   roll.w = w;
   if (tut()) {
     // 引导中的第一条鱼：必定是一条好钓的鲫鱼，没有假口，刺鱼窗口很宽
@@ -1023,7 +1034,7 @@ function onLand() {
     // 没鱼的时候也可能有一两下假动作，骗你出手
     if (Math.random() < 0.5) wait.fakes.push(rand(2, 6));
   } else {
-    wait.biteAt = tut() ? 3 : rand(2, 5.5) + roll.fakes * 0.9; // 假口多的鱼多等一会儿
+    wait.biteAt = tut() ? 3 : (rand(2, 5.5) + roll.fakes * 0.9) * biteFactor(env.band, env.cur); // 假口多的鱼多等一会儿；窗口期和雨天咬得快
     for (let i = 0; i < roll.fakes; i++) wait.fakes.push(rand(0.8, Math.max(1, wait.biteAt - 0.9)));
     wait.fakes.sort((a, b) => a - b);
   }
@@ -1389,6 +1400,152 @@ function drawBigMap() {
 mmEl.addEventListener('pointerdown', (e) => { e.preventDefault(); toggleBigMap(); });
 $('bigmap').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleBigMap(); });
 
+// ───────────────────────── 时间与天气 ─────────────────────────
+// 时间用设备的本地时间；天气取所选省份省会的实时天气。pvTime / pvWeather 是测试用的预览值。
+const qs = new URLSearchParams(location.search);
+const env = {
+  province: save.province, weather: 'sunny', temp: null, live: false,
+  hour: 12, band: 'day', cur: 'sunny',
+  pvTime: qs.has('time') ? Number(qs.get('time')) : null,
+  pvWeather: WEATHER_NAME[qs.get('weather')] ? qs.get('weather') : null,
+};
+async function loadWeather() {
+  const d = await fetchWeather(env.province);
+  if (d) { env.weather = d.kind; env.temp = d.temp; env.live = true; } else { env.weather = 'sunny'; env.temp = null; env.live = false; }
+  if (envOpen) renderEnv();
+}
+loadWeather();
+setInterval(loadWeather, 30 * 60 * 1000);
+
+const SKY_DAY = new THREE.Color('#a9d8ea'), SKY_NIGHT = new THREE.Color('#111a30'), SKY_WARM = new THREE.Color('#f2a877');
+const SUN_DAY = new THREE.Color('#fff3d6'), SUN_WARM = new THREE.Color('#ff9a4d'), SUN_NIGHT = new THREE.Color('#9db4ff');
+const SKY_GREY = { cloudy: ['#b3bfc6', 0.55], fog: ['#cfd6d8', 0.85], rain: ['#8f9ba3', 0.8], storm: ['#5c6770', 0.9], snow: ['#d9e0e4', 0.8] };
+const LIGHT_W = { sunny: 1, cloudy: 0.82, fog: 0.8, rain: 0.66, storm: 0.5, snow: 0.86 };
+const FOG_W = { sunny: [90, 560], cloudy: [80, 500], fog: [14, 150], rain: [50, 340], storm: [40, 260], snow: [45, 300] };
+const tmpC = new THREE.Color(), tmpG = new THREE.Color();
+let envFirst = true, flashT = 0, nextFlash = 6;
+
+// 雨：围着镜头的一团短线；雪：一团白点
+const RAIN_N = 900, SNOW_N = 700;
+const rainOff = new Float32Array(RAIN_N * 3), rainPos = new Float32Array(RAIN_N * 6);
+const snowOff = new Float32Array(SNOW_N * 3), snowPos = new Float32Array(SNOW_N * 3);
+for (let i = 0; i < RAIN_N; i++) { rainOff[i * 3] = rand(-28, 28); rainOff[i * 3 + 1] = rand(0, 26); rainOff[i * 3 + 2] = rand(-28, 28); }
+for (let i = 0; i < SNOW_N; i++) { snowOff[i * 3] = rand(-24, 24); snowOff[i * 3 + 1] = rand(0, 20); snowOff[i * 3 + 2] = rand(-24, 24); }
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: '#d5e4ea', transparent: true, opacity: 0.5, fog: false }));
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.17, transparent: true, opacity: 0.9, fog: false }));
+rain.frustumCulled = snow.frustumCulled = false;
+rain.visible = snow.visible = false;
+scene.add(rain, snow);
+
+function updateEnv(dt, time) {
+  const now = new Date();
+  const h = env.pvTime ?? now.getHours() + now.getMinutes() / 60;
+  const w = env.pvWeather || env.weather;
+  env.hour = h; env.band = timeBand(h); env.cur = w;
+  // 白天的程度 0~1：日出 5:20–7:20 渐亮，日落 17:40–19:40 渐暗；日出日落前后天色偏暖
+  const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const dayness = sm(5.3, 7.3, h) * (1 - sm(17.6, 19.6, h));
+  const warm = Math.max(0, 1 - Math.abs(h - 6.4) / 1.3, 1 - Math.abs(h - 18.5) / 1.3);
+  tmpC.copy(SKY_NIGHT).lerp(SKY_DAY, dayness).lerp(SKY_WARM, warm * 0.85);
+  const grey = SKY_GREY[w];
+  if (grey) { tmpG.set(grey[0]).multiplyScalar(0.22 + 0.78 * dayness); tmpC.lerp(tmpG, grey[1]); }
+  const k = envFirst ? 1 : 1 - Math.exp(-dt * 1.5);
+  envFirst = false;
+  SKY.lerp(tmpC, k);
+  scene.fog.color.copy(SKY);
+  const L = LIGHT_W[w];
+  // 雷雨时偶尔打闪
+  let flash = 0;
+  if (w === 'storm') {
+    nextFlash -= dt;
+    if (nextFlash <= 0) { flashT = 0.22; nextFlash = rand(5, 13); }
+    if (flashT > 0) { flashT -= dt; flash = 1.6 * (flashT / 0.22); }
+  }
+  hemi.intensity = lerp(hemi.intensity, lerp(0.42, 1.15, dayness) * L, k) + flash;
+  sun.intensity = lerp(sun.intensity, lerp(0.12, 1.6, dayness) * L * (w === 'sunny' || w === 'cloudy' ? 1 : 0.7), k);
+  sun.color.copy(SUN_NIGHT).lerp(SUN_DAY, dayness).lerp(SUN_WARM, warm * 0.7);
+  uDim.value = lerp(uDim.value, lerp(0.3, 1, dayness) * lerp(1, L, 0.6), k) + flash * 0.15;
+  const [fn, ff] = FOG_W[w], nightFar = lerp(0.72, 1, dayness);
+  scene.fog.near = lerp(scene.fog.near, fn, k);
+  scene.fog.far = lerp(scene.fog.far, ff * nightFar, k);
+  tmpG.copy(SKY).convertLinearToSRGB();
+  uFogColor.value.set(tmpG.r, tmpG.g, tmpG.b);
+  uFogNear.value = scene.fog.near; uFogFar.value = scene.fog.far;
+
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+  rain.visible = w === 'rain' || w === 'storm';
+  snow.visible = w === 'snow';
+  if (rain.visible) {
+    const sp = w === 'storm' ? 40 : 28, slant = w === 'storm' ? 0.4 : 0.12, len = w === 'storm' ? 1.3 : 0.9;
+    for (let i = 0; i < RAIN_N; i++) {
+      let y = rainOff[i * 3 + 1] - sp * dt;
+      if (y < -3) y += 29;
+      rainOff[i * 3 + 1] = y;
+      const x = cx + rainOff[i * 3] + y * slant, z = cz + rainOff[i * 3 + 2], yy = cy - 6 + y;
+      rainPos[i * 6] = x; rainPos[i * 6 + 1] = yy; rainPos[i * 6 + 2] = z;
+      rainPos[i * 6 + 3] = x + slant * len; rainPos[i * 6 + 4] = yy + len; rainPos[i * 6 + 5] = z;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  if (snow.visible) {
+    for (let i = 0; i < SNOW_N; i++) {
+      let y = snowOff[i * 3 + 1] - 2.3 * dt;
+      if (y < -3) y += 23;
+      snowOff[i * 3 + 1] = y;
+      snowPos[i * 3] = cx + snowOff[i * 3] + Math.sin(time * 0.8 + i) * 0.6;
+      snowPos[i * 3 + 1] = cy - 6 + y;
+      snowPos[i * 3 + 2] = cz + snowOff[i * 3 + 2] + Math.cos(time * 0.6 + i * 1.7) * 0.6;
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+  }
+  // 左上角的天气牌
+  const cap = CAPITALS.find((c) => c[0] === env.province)[1];
+  const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+  const text = `${cap} · ${WEATHER_NAME[w]}${env.temp !== null && !env.pvWeather ? ` ${env.temp}°` : ''} · ${BAND_NAME[env.band]} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const chip = $('envChip');
+  if (chip.textContent !== text) chip.textContent = text;
+}
+
+// 天气面板：鱼情、选省份、测试用的预览
+let envOpen = false;
+function renderEnv() {
+  const [t, w] = fishReport(env.band, env.cur);
+  const btn = (attr, val, label, on) => `<button data-${attr}="${val}" class="${on ? 'on' : ''}">${label}</button>`;
+  $('envBox').innerHTML = `
+    <div class="phead"><b>现在的鱼情</b></div>
+    <p class="etext">${t}。<br>${w}。</p>
+    ${env.live || env.pvWeather ? '' : '<p class="etext warn">没取到实时天气，先按晴天算。</p>'}
+    <div class="phead"><b>你的省份</b>　天气跟省会的真实天气走</div>
+    <div class="egrid">${CAPITALS.map((c) => btn('prov', c[0], c[0], c[0] === env.province)).join('')}</div>
+    <div class="phead" style="margin-top:12px"><b>预览</b>　只是测试用，正式版没有</div>
+    <div class="egrid">${[['', '实时'], ['6.4', '清晨'], ['12', '白天'], ['18.5', '傍晚'], ['23', '夜晚']].map(([v, l]) => btn('pvt', v, l, String(env.pvTime ?? '') === v)).join('')}</div>
+    <div class="egrid" style="margin-top:6px">${[['', '实时'], ...Object.entries(WEATHER_NAME)].map(([v, l]) => btn('pvw', v, l, (env.pvWeather || '') === v)).join('')}</div>
+    <button id="envClose">关闭</button>`;
+}
+function toggleEnv() {
+  envOpen = !envOpen;
+  $('envPanel').style.display = envOpen ? 'flex' : 'none';
+  if (envOpen) renderEnv();
+}
+$('envChip').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || envOpen) toggleEnv(); });
+$('envPanel').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) { if (e.target.id === 'envPanel') toggleEnv(); return; }
+  if (b.id === 'envClose') { toggleEnv(); return; }
+  const d = b.dataset;
+  if (d.prov !== undefined) {
+    env.province = save.province = d.prov; save.provinceSet = true; persist();
+    env.live = false; loadWeather();
+  } else if (d.pvt !== undefined) env.pvTime = d.pvt === '' ? null : Number(d.pvt);
+  else if (d.pvw !== undefined) env.pvWeather = d.pvw || null;
+  renderEnv();
+});
+if (!save.provinceSet) setTimeout(() => { if (state === S.IDLE && save.tutorialDone) toast('点左上角的天气，可以选你的省份', 3200); }, 5000);
+
 // ───────────────────────── 每帧更新 ─────────────────────────
 const tmpV = new THREE.Vector3();
 const camTarget = new THREE.Vector3();
@@ -1455,6 +1612,7 @@ function update(dt, time) {
   stateT += dt;
   if (resultLock > 0) resultLock -= dt;
   uTime.value = time;
+  updateEnv(dt, time);
   if (edgeToastT > 0) edgeToastT -= dt;
 
   let moving = false;
@@ -1646,4 +1804,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, panel, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };

@@ -146,6 +146,15 @@
   }
 
   .chip.coin b { color: #b7791f; }
+  .chip.env { pointer-events: auto; cursor: pointer; background: rgba(29,42,38,.78); color: #fff; touch-action: none; }
+  #envPanel { position: fixed; inset: 0; z-index: 41; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.5); padding: 14px; }
+  #envPanel .pbox { width: min(94vw, 460px); max-height: 88vh; overflow-y: auto; background: var(--paper); border-radius: 18px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.3); touch-action: pan-y; }
+  .etext { margin: 0 0 12px; font-size: 14.5px; line-height: 1.7; }
+  .etext.warn { color: var(--accent); }
+  .egrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+  .egrid button { padding: 8px 0; border: 0; border-radius: 8px; background: rgba(29,42,38,.08); font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+  .egrid button.on { background: var(--ink); color: #fff; font-weight: 700; }
+  #envClose { margin-top: 14px; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: rgba(29,42,38,.1); color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
   /* 背包按钮：小地图下面 */
   #bagBtn {
     position: fixed; top: calc(150px + var(--safe-t)); right: 10px; width: 132px; padding: 7px 0;
@@ -236,6 +245,7 @@
 <canvas id="scene"></canvas>
 
 <div id="hud">
+  <div class="chip env" id="envChip">武汉 · 晴</div>
   <div class="chip">上鱼<b id="sCaught">0</b></div>
   <div class="chip skunk">空军<b id="sSkunk">0</b></div>
   <div class="chip skunk">连续空军<b id="sStreak">0</b></div>
@@ -272,6 +282,8 @@
 <div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
 
 <div id="card"><div class="box" id="cardBox"></div></div>
+
+<div id="envPanel"><div class="pbox" id="envBox"></div></div>
 
 <div id="panel"><div class="pbox">
   <div id="ptabs"></div>

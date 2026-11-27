@@ -93,8 +93,9 @@ function randInt(a, b) {
 
 // depth01: 落点深度，0=贴岸，1=塘心。越深，少见以上的鱼权重越高。
 // bait: 饵料档位 0~4。越好的饵空等越少，少见以上的鱼越爱咬
-export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0) {
-  const r = Math.random(), noBite = NO_BITE_CHANCE - 0.02 * bait;
+// mult(fish): 时间和天气对这种鱼的倍数（0=这时候不出）；noBiteAdd: 天气对空等概率的增减
+export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0, mult = () => 1, noBiteAdd = 0) {
+  const r = Math.random(), noBite = Math.max(0.02, NO_BITE_CHANCE - 0.02 * bait + noBiteAdd);
   if (r < noBite) return { kind: 'none' };
   if (r < noBite + JUNK_CHANCE) {
     const item = pick(JUNK, (j) => j.weight);
@@ -103,8 +104,10 @@ export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0) {
   // maxDepth 只管长江：有些鱼在江里只待在岸边缓流
   const pool = FISH.filter((f) => f.spot ? f.spot === spotId
     : f.where.includes(waterId) && depth01 >= f.minDepth && (waterId !== 'river' || f.maxDepth === undefined || depth01 <= f.maxDepth));
-  if (!pool.length) return { kind: 'none' };
-  const fish = pick(pool, (f) => f.weight * (f.rarity >= 3 && !f.spot ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1));
+  const w = new Map(pool.map((f) => [f, mult(f)]));
+  const live = pool.filter((f) => w.get(f) > 0);
+  if (!live.length) return { kind: 'none' };
+  const fish = pick(live, (f) => w.get(f) * f.weight * (f.rarity >= 3 && !f.spot ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1));
   const size01 = Math.pow(Math.random(), 2.2); // 大个体少见
   const kg = fish.wMin + (fish.wMax - fish.wMin) * size01;
   const cm = 38 * Math.cbrt(kg);
