@@ -92,6 +92,34 @@ function randInt(a, b) {
 }
 
 // depth01: 落点深度，0=贴岸，1=塘心。越深，少见以上的鱼权重越高。
+// 某种鱼在这个落点的出现权重（0 = 不会出）。出鱼判定和概率表都用它，保证两边一致。
+// maxDepth 只管长江：有些鱼在江里只待在岸边缓流
+function fishWeight(f, depth01, waterId, spotId, bait, mult) {
+  const inPool = f.spot ? f.spot === spotId
+    : f.where.includes(waterId) && depth01 >= f.minDepth && (waterId !== 'river' || f.maxDepth === undefined || depth01 <= f.maxDepth);
+  if (!inPool) return 0;
+  return mult(f) * f.weight * (f.rarity >= 3 && !f.spot ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1);
+}
+
+// 一片水域里每种鱼的大致概率：从岸边到深水均匀取 20 个落点求平均（不含隐藏钓点的专属鱼）
+export function catchTable(waterId, bait = 0, mult = () => 1, noBiteAdd = 0) {
+  const noBite = Math.max(0.02, NO_BITE_CHANCE - 0.02 * bait + noBiteAdd), hook = 1 - noBite - JUNK_CHANCE;
+  const acc = new Map();
+  let empty = 0;
+  const N = 20;
+  for (let i = 0; i < N; i++) {
+    const ws = FISH.map((f) => [f, fishWeight(f, (i + 0.5) / N, waterId, null, bait, mult)]).filter(([, w]) => w > 0);
+    const total = ws.reduce((a, [, w]) => a + w, 0);
+    if (!total) { empty += 1 / N; continue; }
+    for (const [f, w] of ws) acc.set(f, (acc.get(f) || 0) + w / total / N);
+  }
+  return {
+    none: noBite + hook * empty,
+    junk: JUNK_CHANCE,
+    fish: [...acc].map(([fish, q]) => ({ fish, p: q * hook })).sort((a, b) => b.p - a.p),
+  };
+}
+
 // bait: 饵料档位 0~4。越好的饵空等越少，少见以上的鱼越爱咬
 // mult(fish): 时间和天气对这种鱼的倍数（0=这时候不出）；noBiteAdd: 天气对空等概率的增减
 export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0, mult = () => 1, noBiteAdd = 0) {
@@ -101,13 +129,9 @@ export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0, mu
     const item = pick(JUNK, (j) => j.weight);
     return { kind: 'junk', item, fakes: randInt(0, 1), window: 1.1, stamina: 3, surge: 0, pull: 0 };
   }
-  // maxDepth 只管长江：有些鱼在江里只待在岸边缓流
-  const pool = FISH.filter((f) => f.spot ? f.spot === spotId
-    : f.where.includes(waterId) && depth01 >= f.minDepth && (waterId !== 'river' || f.maxDepth === undefined || depth01 <= f.maxDepth));
-  const w = new Map(pool.map((f) => [f, mult(f)]));
-  const live = pool.filter((f) => w.get(f) > 0);
+  const live = FISH.map((f) => [f, fishWeight(f, depth01, waterId, spotId, bait, mult)]).filter(([, w]) => w > 0);
   if (!live.length) return { kind: 'none' };
-  const fish = pick(live, (f) => w.get(f) * f.weight * (f.rarity >= 3 && !f.spot ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1));
+  const fish = pick(live, ([, w]) => w)[0];
   const size01 = Math.pow(Math.random(), 2.2); // 大个体少见
   const kg = fish.wMin + (fish.wMax - fish.wMin) * size01;
   const cm = 38 * Math.cbrt(kg);
@@ -139,7 +163,7 @@ export const FAIL_TITLE = {
   shore: '抛到岸上了',
   nobite: '等了一轮没口',
   early: '提竿早了',
-  late: '提竿晚了',
+  late: '鱼咬了没提竿',
   snap: '断线了',
   unhook: '脱钩了',
   junk: '钓到了破烂',

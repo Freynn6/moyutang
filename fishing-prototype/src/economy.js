@@ -30,3 +30,12 @@ export function gearStats(g) {
     bait: g.bait, // 饵料档位，出鱼判定时用
   };
 }
+
+// 积分：排行榜比的就是它。由鱼的种类（稀有度）和这一条的重量决定——同一种鱼，个头越大分越高。
+// 这条换算规则不对玩家公开，玩家只看得到每种鱼的积分范围。
+const POINT_BASE = [0, 10, 25, 60, 150, 500];
+export function pointsOf(fish, kg) {
+  const size = Math.max(0, Math.min(1, (kg - fish.wMin) / (fish.wMax - fish.wMin)));
+  return Math.round(POINT_BASE[fish.rarity] * (0.5 + size));
+}
+export const pointsRange = (fish) => [Math.round(POINT_BASE[fish.rarity] * 0.5), Math.round(POINT_BASE[fish.rarity] * 1.5)];

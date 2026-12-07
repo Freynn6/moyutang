@@ -1,20 +1,23 @@
-// 排行榜（原型交互）：全国榜、本省榜、省份对抗、空军榜，外加个人资料和晒图卡片。
-// 现在没有服务器，除了“我”以外的玩家全部是按周固定生成的模拟数据；正式版这些列表由服务器返回。
-import { FISH, RARITY } from './fish.js';
+// 排行榜（原型交互）。只有两个榜：
+//   全国 —— 个人排名；省份 —— 省与省之间的排名（本省所有玩家的成绩相加）。
+// 每个榜都能在两个维度之间切换：积分（钓到鱼得分）和空军（提竿后没钓上来的竿数）。
+// 另有一页“鱼与积分”：长江和渔场各能钓到哪些鱼、概率多少、值多少积分。
+// 现在没有服务器，除了“我”以外的玩家和各省的数字都是按周固定生成的模拟数据。
+import { RARITY } from './fish.js';
 import { CAPITALS } from './env.js';
+import { pointsRange } from './economy.js';
 
 const $ = (id) => document.getElementById(id);
-const jin = (kg) => (kg * 2).toFixed(2) + ' 斤';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (v) => Math.round(v).toLocaleString();
 
 export const AVATAR_COLORS = ['#e8573f', '#3d8bfd', '#3fae78', '#a56bff', '#ff9f1a', '#2f7f8f', '#c2553f', '#5b6a8a'];
 const NICKS = ['空军一号', '今天必上鱼', '打窝仙人', '带薪钓鱼', '老板别看', '塘主克星', '鲫鱼杀手', '只钓不吃', '饵比鱼贵', '江边吹风', '夜钓不归', '线断人不断',
   '浮漂观察员', '摸鱼课代表', '小卖部常客', '工位钓手', '午休一竿', '甲鱼之友', '拖鞋收藏家', '易拉罐大师', '台钓王师傅', '路亚小陈', '鱼护空空', '报告老板在开会',
   '下班前上鱼', '长江一条龙', '阿伟又空军', '老张的马扎', '钓到天亮', '三号尼龙线', '蚯蚓批发', '回水湾钉子户', '桥墩守望者', '芦苇荡迷路', '周一综合征', '摸鱼不摸鱼',
   '饵料研究所', '黑坑老炮', '江心洲岛主', '沉船寻宝人', '鱼情播报员', '提竿就跑', '假口受害者', '绿区钉子户', '红区钢丝人'];
-const WHERE = ['码头尽头', '江心', '渔场', '石阶回水湾', '桥墩深槽', '沉船浅滩', '对岸江滩', '芦苇野塘', '江心洲'];
-const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-const TABS = [['nation', '全国'], ['prov', '本省'], ['vs', '省份对抗'], ['skunk', '空军']];
+const TABS = [['nation', '全国'], ['prov', '省份'], ['fish', '鱼与积分']];
+const TOTAL_PLAYERS = 86000; // 模拟的全国玩家数，用来估算 50 名以外的名次
 
 // 以周一 0 点为界的周编号，以及离本周结算还有多久
 export function weekId(d = new Date()) {
@@ -34,127 +37,131 @@ function rng(seed) { // 固定种子的随机数：同一周看到的榜单是�
 }
 const hash = (s) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
-// ctx: { save, persist, toast(), province() }
+// ctx: { save, persist, toast(), province(), table(waterId), envText() }
 export function initRank(ctx) {
   const { save } = ctx;
-  const st = { open: false, tab: 'nation', period: 'week', species: '', skMode: 'streak', vsMode: 'fish', view: 'list', sel: null };
-  const fishById = Object.fromEntries(FISH.map((f) => [f.id, f]));
-  const big = FISH.filter((f) => f.wMax >= 8);
+  const st = { open: false, tab: 'nation', dim: 'pts', period: 'week', view: 'list', sel: null };
 
-  const fakePlayer = (r, prov) => ({
-    nick: NICKS[Math.floor(r() * NICKS.length)] + (r() < 0.35 ? Math.floor(r() * 90 + 10) : ''),
-    color: AVATAR_COLORS[Math.floor(r() * AVATAR_COLORS.length)],
-    prov: prov || CAPITALS[Math.floor(r() * CAPITALS.length)][0],
-    when: `${DAYS[Math.floor(r() * 7)]} ${String(Math.floor(r() * 24)).padStart(2, '0')}:${String(Math.floor(r() * 60)).padStart(2, '0')}`,
-    where: WHERE[Math.floor(r() * WHERE.length)],
-    gear: 1 + Math.floor(r() * 5),
-  });
   const me = () => ({ me: true, nick: save.nickname, color: AVATAR_COLORS[save.avatarColor % AVATAR_COLORS.length], img: save.avatarImg, prov: ctx.province() });
+  const fmt = (v) => (st.dim === 'pts' ? `${num(v)} 分` : `空军 ${num(v)} 竿`);
+  // 我的成绩：积分或空军数，本周或历史
+  function myValue() {
+    const w = save.week || {};
+    if (st.dim === 'pts') return st.period === 'week' ? w.points || 0 : save.points || 0;
+    return st.period === 'week' ? w.skunk || 0 : save.skunk || 0;
+  }
 
-  // 生成一张榜：返回 { rows, mine, total, unit }
   function build() {
-    const myProv = ctx.province(), all = st.period === 'all';
-    const seed = hash([st.tab, st.period, st.species, st.skMode, st.vsMode, st.tab === 'prov' ? myProv : '', all ? 0 : weekId()].join('|'));
-    const r = rng(seed);
-    if (st.tab === 'vs') {
-      const rows = CAPITALS.map((c) => ({ prov: c[0], players: Math.floor(200 + r() * r() * 9000), v: st.vsMode === 'fish' ? 5 + r() * 14 : 6 + r() * 20, me: c[0] === myProv }));
-      rows.sort((a, b) => b.v - a.v);
-      return { rows, vs: true };
-    }
-    const prov = st.tab === 'prov' ? myProv : null, scale = prov ? 0.8 : 1;
-    let rows, mine = null, total = prov ? 3200 : 86000, fmt;
-    if (st.tab === 'skunk') {
-      const top = st.skMode === 'streak' ? (all ? 126 : 43) : 420;
-      rows = Array.from({ length: 50 }, () => ({ ...fakePlayer(r, prov), v: Math.max(3, Math.round(top * scale * (0.3 + 0.7 * Math.pow(r(), 1.6)))) }));
-      fmt = (x) => (st.skMode === 'streak' ? `连续 ${x.v} 竿` : `${x.v} 竿`);
-      const w = save.week || {};
-      const v = st.skMode === 'streak' ? (all ? save.maxStreak : w.maxStreak || 0) : w.skunk || 0;
-      if (v > 0) mine = { ...me(), v };
-    } else {
-      const pool = st.species ? [fishById[st.species]] : big;
-      rows = Array.from({ length: 50 }, () => {
-        const f = pool[Math.floor(r() * pool.length)];
-        return { ...fakePlayer(r, prov), fish: f, v: f.wMin + (f.wMax - f.wMin) * scale * (all ? 0.86 + 0.14 * r() : 0.45 + 0.5 * Math.pow(r(), 0.7)) };
+    const all = st.period === 'all', myProv = ctx.province(), mine = myValue();
+    const r = rng(hash([st.tab, st.dim, st.period, all ? 0 : weekId()].join('|')));
+    if (st.tab === 'prov') {
+      // 省份榜：本省所有玩家的成绩相加
+      const per = st.dim === 'pts' ? [900, 1700] : [14, 32];
+      const rows = CAPITALS.map((c) => {
+        const players = Math.floor(300 + r() * r() * 9000);
+        return { prov: c[0], players, v: players * (per[0] + r() * (per[1] - per[0])) * (all ? 14 : 1) + (c[0] === myProv ? mine : 0), me: c[0] === myProv };
       });
-      fmt = (x) => `${x.fish.name} ${jin(x.v)}`;
-      let rec = null;
-      if (st.species) { if (save.records[st.species]) rec = { fish: fishById[st.species], v: save.records[st.species] }; }
-      else {
-        const b = all ? save.best : save.week && save.week.best;
-        if (b) rec = { fish: FISH.find((f) => f.name === b.name) || big[0], v: b.kg };
-      }
-      if (rec) mine = { ...me(), ...rec };
+      rows.sort((a, b) => b.v - a.v);
+      return { rows, mine };
     }
+    // 全国榜：个人排名
+    const top = st.dim === 'pts' ? (all ? 420000 : 32000) : (all ? 3100 : 260);
+    const rows = Array.from({ length: 50 }, () => ({
+      nick: NICKS[Math.floor(r() * NICKS.length)] + (r() < 0.35 ? Math.floor(r() * 90 + 10) : ''),
+      color: AVATAR_COLORS[Math.floor(r() * AVATAR_COLORS.length)],
+      prov: CAPITALS[Math.floor(r() * CAPITALS.length)][0],
+      v: Math.round(top * (0.28 + 0.72 * Math.pow(r(), 1.5))),
+      other: r(), // 详情里用来生成另一项成绩
+    }));
     rows.sort((a, b) => b.v - a.v);
     let myRank = null, gap = null;
-    if (mine) {
-      const above = rows.filter((x) => x.v > mine.v).length;
-      if (above < rows.length) { myRank = above + 1; rows.splice(above, 0, mine); rows.length = 50; if (above > 0) gap = rows[above - 1].v - mine.v; }
-      else { const last = rows[rows.length - 1].v; myRank = 50 + Math.max(1, Math.round(((last - mine.v) / last) * total)); gap = last - mine.v; }
+    if (mine > 0) {
+      const above = rows.filter((x) => x.v > mine).length;
+      if (above < rows.length) { myRank = above + 1; rows.splice(above, 0, { ...me(), v: mine }); rows.length = 50; if (above > 0) gap = rows[above - 1].v - mine; }
+      else { const last = rows[rows.length - 1].v; myRank = 50 + Math.max(1, Math.round(((last - mine) / last) * TOTAL_PLAYERS)); gap = last - mine; }
     }
-    return { rows, mine, myRank, gap, fmt, total };
+    return { rows, mine, myRank, gap };
   }
 
   const av = (p, size = 34) => (p.img
     ? `<img class="av" src="${p.img}" style="width:${size}px;height:${size}px" alt="">`
     : `<span class="av" style="width:${size}px;height:${size}px;background:${p.color};font-size:${Math.round(size * 0.45)}px">${esc([...p.nick][0] || '钓')}</span>`);
+  const seg = (key, opts) => `<div class="rseg">${opts.map(([v, n]) => `<button data-seg="${key}:${v}" class="${st[key] === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const head = () => `<div class="rtop"><b>排行榜</b><button data-act="me" class="rprofile">${av(me(), 26)}<span>${esc(save.nickname)}</span></button></div>
+    <div class="rtabs">${TABS.map(([id, n]) => `<button data-tab="${id}" class="${st.tab === id ? 'on' : ''}">${n}</button>`).join('')}</div>`;
 
   function listHtml() {
-    const b = build(), myProv = ctx.province();
-    const tabs = `<div class="rtabs">${TABS.map(([id, n]) => `<button data-tab="${id}" class="${st.tab === id ? 'on' : ''}">${id === 'prov' ? myProv : n}</button>`).join('')}</div>`;
-    const seg = (key, opts) => `<div class="rseg">${opts.map(([v, n]) => `<button data-seg="${key}:${v}" class="${st[key] === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
-    let filters = '';
-    if (st.tab === 'vs') filters = seg('vsMode', [['fish', '人均最大鱼'], ['skunk', '人均空军']]);
-    else if (st.tab === 'skunk') filters = seg('skMode', [['streak', '最长连续空军'], ['total', '本周空军总数']]) + (st.skMode === 'streak' ? seg('period', [['week', '本周'], ['all', '历史']]) : '');
-    else filters = seg('period', [['week', '本周'], ['all', '历史']]) +
-      `<select id="rSpecies"><option value="">全部鱼种 · 比最重的一条</option>${FISH.map((f) => `<option value="${f.id}" ${st.species === f.id ? 'selected' : ''}>${f.name}</option>`).join('')}</select>`;
-    const weekly = st.tab === 'vs' || st.period === 'week' || (st.tab === 'skunk' && st.skMode === 'total');
-    const sub = `<div class="rsub">${weekly ? `本周榜单 ${weekLeft()}后结算` : '历史纪录，不清零'}</div>`;
-    let rows;
-    if (b.vs) {
-      rows = b.rows.map((x, i) => `<div class="rrow ${x.me ? 'me' : ''}"><i class="rk r${i + 1}">${i + 1}</i><b>${x.prov}</b><span class="rmeta">${x.players} 人参与</span>
-        <em>${st.vsMode === 'fish' ? `人均 ${x.v.toFixed(1)} 斤` : `人均 ${x.v.toFixed(1)} 竿`}</em></div>`).join('');
+    const b = build(), myProv = ctx.province(), unit = st.dim === 'pts' ? '分' : '竿';
+    const filters = seg('dim', [['pts', '积分'], ['skunk', '空军']]) + seg('period', [['week', '本周'], ['all', '历史']]);
+    const what = st.tab === 'nation'
+      ? (st.dim === 'pts' ? '个人排名 · 钓到鱼就得积分' : '个人排名 · 提竿之后没把鱼拉上来才算空军')
+      : (st.dim === 'pts' ? '省份排名 · 本省所有人的积分加在一起' : '省份排名 · 本省所有人的空军数加在一起');
+    const sub = `<div class="rsub">${what}<br>${st.period === 'week' ? `本周榜单 ${weekLeft()}后结算` : '历史累计，不清零'}</div>`;
+    let rows, foot;
+    if (st.tab === 'prov') {
+      rows = b.rows.map((x, i) => `<div class="rrow ${x.me ? 'me' : ''}"><i class="rk r${i + 1}">${i + 1}</i>
+        <div class="rname"><b>${x.prov}${x.me ? '（我的省）' : ''}</b><span>${num(x.players)} 人参与</span></div><em>${fmt(x.v)}</em></div>`).join('');
+      const i = b.rows.findIndex((x) => x.me), mineRow = b.rows[i];
+      const share = b.mine > 0 ? `我贡献了 ${num(b.mine)} ${unit}` : `我还没贡献，${st.dim === 'pts' ? '去钓一条' : '去空军一次'}`;
+      const gapText = i === 0 ? '全国第一' : `离${b.rows[i - 1].prov}还差 ${num(b.rows[i - 1].v - mineRow.v)} ${unit}`;
+      foot = `<div class="rme"><div class="rname"><b>${myProv} · 第 ${i + 1} 名</b><span>${share} · ${gapText}</span></div><button data-act="share">晒一下</button></div>`;
+      st.share = { rank: i + 1, v: mineRow.v, prov: true };
     } else {
       rows = b.rows.map((x, i) => `<div class="rrow ${x.me ? 'me' : ''}" data-row="${i}"><i class="rk r${i + 1}">${i + 1}</i>${av(x)}
-        <div class="rname"><b>${esc(x.nick)}${x.me ? '（我）' : ''}</b><span>${x.prov}</span></div><em>${b.fmt(x)}</em></div>`).join('');
-      st.rows = b.rows; st.fmt = b.fmt;
+        <div class="rname"><b>${esc(x.nick)}${x.me ? '（我）' : ''}</b><span>${x.prov}</span></div><em>${fmt(x.v)}</em></div>`).join('');
+      st.rows = b.rows;
+      if (b.mine > 0) {
+        const gapText = b.gap === null ? '已经是第一名' : `离${b.myRank > 50 ? '第 50 名' : '上一名'}还差 ${num(Math.max(1, b.gap))} ${unit}`;
+        foot = `<div class="rme">${av(me(), 38)}<div class="rname"><b>我 · 第 ${b.myRank.toLocaleString()} 名</b><span>${fmt(b.mine)} · ${gapText}</span></div><button data-act="share">晒一下</button></div>`;
+        st.share = { rank: b.myRank, v: b.mine };
+      } else {
+        foot = `<div class="rme">${av(me(), 38)}<div class="rname"><b>我 · 还没上榜</b><span>${st.dim === 'pts' ? '钓到一条鱼就有积分' : '提竿后空军一次就能上榜，这个不难'}</span></div></div>`;
+        st.share = null;
+      }
     }
-    let foot;
-    if (b.vs) {
-      const i = b.rows.findIndex((x) => x.me);
-      foot = `<div class="rme"><div class="rname"><b>${myProv}排第 ${i + 1}</b><span>${i === 0 ? '本周第一，稳住' : `前面是${b.rows[i - 1].prov}`}</span></div><button data-act="share">晒一下</button></div>`;
-    } else if (b.mine) {
-      const gapText = b.gap === null ? '已经是第一名' : st.tab === 'skunk' ? `离${b.myRank > 50 ? '第 50 名' : '上一名'}还差 ${Math.ceil(b.gap) || 1} 竿` : `离${b.myRank > 50 ? '第 50 名' : '上一名'}还差 ${jin(b.gap)}`;
-      foot = `<div class="rme">${av(b.mine, 38)}<div class="rname"><b>我 · 第 ${b.myRank.toLocaleString()} 名</b><span>${b.fmt(b.mine)} · ${gapText}</span></div><button data-act="share">晒一下</button></div>`;
-      st.mine = b.mine; st.myRank = b.myRank;
-    } else {
-      foot = `<div class="rme">${av(me(), 38)}<div class="rname"><b>我 · 还没上榜</b><span>${st.tab === 'skunk' ? '空军一次就能上榜，这个不难' : st.species ? '钓到这种鱼就能上榜' : '本周钓到一条鱼就能上榜'}</span></div></div>`;
-      st.mine = null;
-    }
-    return `<div class="rtop"><b>排行榜</b><button data-act="me" class="rprofile">${av(me(), 26)}<span>${esc(save.nickname)}</span></button></div>
-      ${tabs}${filters}${sub}<div class="plist rlist">${rows}</div>${foot}
-      <div class="rnote">原型演示：除了“我”，其他玩家都是模拟数据</div><button class="rclose" data-act="close">关闭</button>`;
+    return `${head()}${filters}${sub}<div class="plist rlist">${rows}</div>${foot}
+      <div class="rnote">原型演示：除了“我”，其他玩家和各省的数字都是模拟的</div><button class="rclose" data-act="close">关闭</button>`;
+  }
+
+  // 鱼与积分：两片主要水域各有哪些鱼、概率、积分
+  function fishHtml() {
+    const section = (title, waterId, tip) => {
+      const t = ctx.table(waterId);
+      const hook = t.fish.reduce((a, x) => a + x.p, 0);
+      const rows = t.fish.map(({ fish: f, p }) => {
+        const [lo, hi] = pointsRange(f);
+        return `<tr><td><span class="dotc" style="background:${RARITY[f.rarity].color}"></span>${f.name}${f.protect ? '<small>保护·放流</small>' : ''}</td>
+          <td>${p >= 0.001 ? (p * 100).toFixed(1) : '<0.1'}%</td><td>${lo}–${hi}</td></tr>`;
+      }).join('');
+      return `<div class="rh">${title}<span>${tip}</span></div>
+        <div class="rsub">每一竿：上鱼 ${(hook * 100).toFixed(0)}% · 空等 ${(t.none * 100).toFixed(0)}% · 破烂 ${(t.junk * 100).toFixed(0)}%</div>
+        <table class="rtable"><tr><th>鱼</th><th>概率</th><th>积分</th></tr>${rows}</table>`;
+    };
+    return `${head()}<div class="rsub">概率按现在的情况估算（${ctx.envText()}），时段、天气、饵料变了会跟着变。同一种鱼，个头越大积分越高。</div>
+      <div class="plist rlist">${section('长江', 'river', '岸边到江心取平均，越深好鱼越多')}${section('渔场', 'pond', '村口水塘')}
+      <div class="rsub" style="margin-top:12px">野塘、小河和 8 个隐藏钓点另有别处钓不到的鱼，自己去找。</div></div>
+      <button class="rclose" data-act="close">关闭</button>`;
   }
 
   function detailHtml() {
-    const x = st.sel;
+    const x = st.sel, pts = st.dim === 'pts';
+    // 另一项成绩是模拟的，只为了让详情页有内容
+    const other = x.me ? (pts ? (st.period === 'week' ? (save.week || {}).skunk || 0 : save.skunk) : (st.period === 'week' ? (save.week || {}).points || 0 : save.points))
+      : Math.round((pts ? 180 : 20000) * (0.2 + x.other) * (st.period === 'all' ? 12 : 1));
     return `<div class="rcard">${av(x, 64)}<h3>${esc(x.nick)}</h3><p>${x.prov}</p>
-      <div class="rbig">${st.fmt(x)}</div>
-      ${x.me ? '' : `<p>${x.when} · 钓于${x.where}<br>装备：${x.gear} 档竿</p>`}
+      <div class="rbig">${fmt(x.v)}</div>
+      <p>${st.period === 'week' ? '本周' : '历史'}${pts ? `空军 ${num(other)} 竿` : `积分 ${num(other)} 分`}</p>
       </div><button class="rclose" data-act="back">返回</button>`;
   }
 
   function shareHtml() {
-    const skunk = st.tab === 'skunk', vs = st.tab === 'vs', myProv = ctx.province();
-    const scope = st.tab === 'prov' ? `${myProv}省内` : vs ? '省份对抗' : '全国';
-    let big2, line;
-    if (vs) { big2 = `${myProv}加油`; line = '我在为家乡摸鱼'; }
-    else if (skunk) { big2 = st.fmt(st.mine); line = `${scope}空军榜第 ${st.myRank.toLocaleString()} 名`; }
-    else { big2 = st.fmt(st.mine); line = `${scope}第 ${st.myRank.toLocaleString()} 名`; }
-    const roast = skunk ? '钓鱼人永不空军，只是今天没开张。' : vs ? '上班摸鱼，为省争光。' : '这条鱼，够我吹到下周一。';
+    const s = st.share, myProv = ctx.province(), pts = st.dim === 'pts';
+    const scope = st.period === 'week' ? '本周' : '历史';
+    const line = s.prov ? `${myProv}${pts ? '积分' : '空军'}全国第 ${s.rank} 名` : `全国${pts ? '积分' : '空军'}榜第 ${s.rank.toLocaleString()} 名`;
+    const roast = s.prov ? (pts ? '上班摸鱼，为省争光。' : '全省一起空军，也是一种团结。') : pts ? '这些积分，都是带薪攒的。' : '钓鱼人永不空军，只是今天没开张。';
     return `<div class="rshare"><div class="rs-top">摸鱼塘<span>今天空军了吗</span></div>
       <div class="rs-who">${av(me(), 44)}<b>${esc(save.nickname)}</b><span>${myProv}</span></div>
-      <div class="rs-big">${big2}</div><div class="rs-line">${line}</div><div class="rs-roast">${roast}</div>
+      <div class="rs-big">${fmt(s.v)}</div><div class="rs-line">${scope} · ${line}</div><div class="rs-roast">${roast}</div>
       <div class="rs-foot"><div class="rs-qr"></div><span>扫码来比一比<br>打开就能玩，不用下载</span></div></div>
       <div class="rnote">这是晒图卡片的样子。正式版会生成一张图片，可以长按保存或直接分享。</div>
       <button class="rclose" data-act="back">返回</button>`;
@@ -171,7 +178,7 @@ export function initRank(ctx) {
   }
 
   function render() {
-    $('rankBox').innerHTML = st.view === 'detail' ? detailHtml() : st.view === 'share' ? shareHtml() : st.view === 'me' ? meHtml() : listHtml();
+    $('rankBox').innerHTML = st.view === 'detail' ? detailHtml() : st.view === 'share' ? shareHtml() : st.view === 'me' ? meHtml() : st.tab === 'fish' ? fishHtml() : listHtml();
   }
 
   $('rank').addEventListener('click', (e) => {
@@ -179,7 +186,7 @@ export function initRank(ctx) {
     const t = e.target.closest('[data-tab],[data-seg],[data-act],[data-row],[data-color]');
     if (!t) return;
     const d = t.dataset;
-    if (d.tab) { st.tab = d.tab; if (d.tab === 'vs') st.species = ''; }
+    if (d.tab) st.tab = d.tab;
     else if (d.seg) { const [k, v] = d.seg.split(':'); st[k] = v; }
     else if (d.row !== undefined) { st.sel = st.rows[Number(d.row)]; st.view = 'detail'; }
     else if (d.color !== undefined) { save.avatarColor = Number(d.color); save.avatarImg = ''; save.nickname = $('rNick').value.trim() || save.nickname; ctx.persist(); }
@@ -191,7 +198,6 @@ export function initRank(ctx) {
     render();
   });
   $('rank').addEventListener('change', (e) => {
-    if (e.target.id === 'rSpecies') { st.species = e.target.value; render(); }
     if (e.target.id === 'rFile' && e.target.files[0]) { // 上传头像：缩成 96 像素的小图存在本地
       const img = new Image();
       img.onload = () => {

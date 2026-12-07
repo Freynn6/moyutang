@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FISH, RARITY, rollCatch, ROAST, FAIL_TITLE } from './fish.js';
-import { CREEL_MAX, priceOf, gearStats } from './economy.js';
+import { FISH, RARITY, rollCatch, catchTable, ROAST, FAIL_TITLE } from './fish.js';
+import { CREEL_MAX, priceOf, pointsOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
 import { initRank, weekId } from './rank.js';
 import { CAPITALS, WEATHER_NAME, BAND_NAME, timeBand, fetchWeather, fishFactor, biteFactor, noBiteDelta, fishReport } from './env.js';
@@ -37,7 +37,7 @@ function srand() {
 const SAVE_KEY = 'moyutang_proto_v1';
 const save = Object.assign(
   { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 }, province: '湖北', provinceSet: false,
-    nickname: '钓鱼佬' + Math.floor(1000 + Math.random() * 9000), avatarColor: Math.floor(Math.random() * 8), avatarImg: '', week: null },
+    nickname: '钓鱼佬' + Math.floor(1000 + Math.random() * 9000), avatarColor: Math.floor(Math.random() * 8), avatarImg: '', week: null, points: 0 },
   JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'),
 );
 function persist() {
@@ -46,7 +46,7 @@ function persist() {
 // 本周成绩（周一 0 点清零），排行榜的周榜用
 function thisWeek() {
   const id = weekId();
-  if (!save.week || save.week.id !== id) save.week = { id, best: null, skunk: 0, maxStreak: 0 };
+  if (!save.week || save.week.id !== id) save.week = { id, best: null, skunk: 0, maxStreak: 0, points: 0 };
   return save.week;
 }
 const jin = (kg) => (kg * 2).toFixed(2) + ' 斤';
@@ -54,7 +54,7 @@ function refreshHud() {
   $('sCaught').textContent = save.caught;
   $('sSkunk').textContent = save.skunk;
   $('sStreak').textContent = save.streak;
-  $('sBest').textContent = save.best ? `${save.best.name} ${jin(save.best.kg)}` : '—';
+  $('sPts').textContent = save.points.toLocaleString();
   $('sCoin').textContent = save.coins;
   $('bagBtn').textContent = `背包 ${save.creel.length}/${CREEL_MAX}`;
   $('sSpots').textContent = `${SPOTS.filter((sp) => save.spots[sp.id]).length}/${SPOTS.length}`;
@@ -812,7 +812,12 @@ function applyGear() {
 applyGear();
 const shopNear = () => (aboard ? null : SHOPS.find((sh) => Math.hypot(player.position.x - sh.x, player.position.z - sh.z) < sh.r)) || null;
 const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast });
-const rank = initRank({ save, persist, toast, province: () => save.province });
+const rank = initRank({
+  save, persist, toast, province: () => save.province,
+  // 鱼情表：按现在的时段、天气和饵料估算长江和渔场各种鱼的概率
+  table: (waterId) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur)),
+  envText: () => `${BAND_NAME[env.band]} · ${WEATHER_NAME[env.cur]}`,
+});
 $('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) rank.toggle(); });
 $('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) panel.toggle(); });
 
@@ -1191,6 +1196,8 @@ function success(roll) {
   save.counts[f.id] = (save.counts[f.id] || 0) + 1;
   const wk = thisWeek();
   if (!wk.best || roll.kg > wk.best.kg) wk.best = { name: f.name, kg: roll.kg };
+  const pts = pointsOf(f, roll.kg);
+  save.points += pts; wk.points = (wk.points || 0) + pts;
   // 鱼护：保护鱼类放流；鱼护满了也只能放掉
   const price = priceOf(f, roll.kg);
   let keep;
@@ -1212,6 +1219,7 @@ function success(roll) {
     <div>${fishSvg(rar.color, 0.55 + roll.size01 * 0.45)}</div>
     <h2>${f.name}</h2>
     <div class="big">${jin(roll.kg)} · ${roll.cm.toFixed(0)} cm</div>
+    <div class="pts">+${pts} 积分</div>
     <div class="sub">${cheer}</div>
     ${f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : `<div class="sub">${keep}</div>`}
     ${isRecord ? `<div class="rec">${old ? '刷新个人纪录！' : '首次钓到！'}</div>` : `<div class="sub">个人纪录 ${jin(old)}</div>`}
@@ -1219,21 +1227,29 @@ function success(roll) {
   endCast();
 }
 
+// 空军只从提竿之后算：提竿了却没把鱼拉上来（提早了、断线、脱钩、拉上来的是破烂）。
+// 抛到岸上、等了一轮没口、鱼咬了没提竿，这三种没有提竿，不算空军，也不打断连续空军的计数。
+const COUNTS_AS_SKUNK = { early: true, snap: true, unhook: true, junk: true };
+const MISS_TITLE = { shore: '抛歪了', nobite: '没口', late: '跑鱼了' };
 function fail(type, junkItem) {
-  save.skunk++; save.streak++;
-  save.maxStreak = Math.max(save.maxStreak, save.streak);
-  const wk = thisWeek();
-  wk.skunk++; wk.maxStreak = Math.max(wk.maxStreak, save.streak);
+  const counted = !!COUNTS_AS_SKUNK[type];
+  if (counted) {
+    save.skunk++; save.streak++;
+    save.maxStreak = Math.max(save.maxStreak, save.streak);
+    const wk = thisWeek();
+    wk.skunk++; wk.maxStreak = Math.max(wk.maxStreak, save.streak);
+  }
   if (junkItem) save.junk[junkItem.id] = (save.junk[junkItem.id] || 0) + 1;
   persist(); refreshHud();
   vibrate(type === 'snap' ? [120, 40, 120] : 60);
   const junkHtml = junkItem ? `<div class="junk">钓上来一只<b>${junkItem.name}</b>。${junkItem.desc}</div>` : '';
   showCard(true, `
     <span class="tag" style="background:#1d2a26">${FAIL_TITLE[type]}</span>
-    <h2>空军！</h2>
+    <h2>${counted ? '空军！' : MISS_TITLE[type]}</h2>
     ${junkHtml}
     <div class="sub">${pickOne(ROAST[type])}</div>
-    <div class="rec">连续空军 ${save.streak} 竿${save.streak >= save.maxStreak && save.streak > 1 ? ' · 个人新高' : ''}</div>
+    ${counted ? `<div class="rec">连续空军 ${save.streak} 竿${save.streak >= save.maxStreak && save.streak > 1 ? ' · 个人新高' : ''}</div>`
+    : '<div class="sub">没提竿，这一竿不算空军</div>'}
     <button id="cardBtn">再来一竿</button>`);
   endCast();
 }

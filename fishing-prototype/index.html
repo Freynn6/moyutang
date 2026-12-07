@@ -166,6 +166,16 @@
     border: 0; border-radius: 10px; background: rgba(29,42,38,.82); color: #ffd23f;
     font-size: 13px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 rgba(0,0,0,.1); cursor: pointer; touch-action: none;
   }
+  #card .pts { margin-top: 6px; font-size: 18px; font-weight: 800; color: #2f7f8f; }
+  .chip.pt b { color: #2f7f8f; }
+  .rtable { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .rtable th { text-align: left; font-weight: 600; color: #5b6a6f; font-size: 12px; padding: 4px 2px; border-bottom: 1px solid rgba(29,42,38,.15); position: sticky; top: 0; background: var(--paper); }
+  .rtable td { padding: 6px 2px; border-bottom: 1px solid rgba(29,42,38,.06); }
+  .rtable td:nth-child(n+2), .rtable th:nth-child(n+2) { text-align: right; }
+  .rtable .dotc { display: inline-block; margin-right: 6px; }
+  .rtable small { color: #8a9599; margin-left: 4px; }
+  .rh { margin: 14px 0 4px; font-size: 16px; font-weight: 800; } .rh:first-child { margin-top: 0; }
+  .rh span { font-size: 12px; font-weight: 400; color: #5b6a6f; margin-left: 8px; }
   /* 排行榜 */
   #rank { position: fixed; inset: 0; z-index: 42; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.55); padding: 12px; }
   #rank .pbox { width: min(96vw, 480px); height: min(90vh, 720px); display: flex; flex-direction: column; background: var(--paper); border-radius: 18px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); user-select: none; }
@@ -299,7 +309,7 @@
   <div class="chip">上鱼<b id="sCaught">0</b></div>
   <div class="chip skunk">空军<b id="sSkunk">0</b></div>
   <div class="chip skunk">连续空军<b id="sStreak">0</b></div>
-  <div class="chip">最大<b id="sBest">—</b></div>
+  <div class="chip pt">积分<b id="sPts">0</b></div>
   <div class="chip">钓点<b id="sSpots">0/8</b></div>
   <div class="chip coin">金币<b id="sCoin">0</b></div>
 </div>
