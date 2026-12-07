@@ -818,8 +818,8 @@ const rank = initRank({
   table: (waterId) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur)),
   envText: () => `${BAND_NAME[env.band]} · ${WEATHER_NAME[env.cur]}`,
 });
-$('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) rank.toggle(); });
-$('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) panel.toggle(); });
+$('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (canBrowse()) rank.toggle(); });
+$('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (canBrowse()) panel.toggle(); });
 
 // ───────────────────────── 输入 ─────────────────────────
 const keys = {};
@@ -838,8 +838,8 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyE' && !e.repeat) { act2Action(); return; }
   if (e.code === 'KeyM' && !e.repeat) { toggleBigMap(); return; }
-  if (e.code === 'KeyB' && !e.repeat) { if (state === S.IDLE) panel.open(); return; }
-  if (e.code === 'KeyL' && !e.repeat) { if (state === S.IDLE) rank.open(); return; }
+  if (e.code === 'KeyB' && !e.repeat) { if (canBrowse()) panel.open(); return; }
+  if (e.code === 'KeyL' && !e.repeat) { if (canBrowse()) rank.open(); return; }
   keys[e.code] = true;
 });
 addEventListener('keyup', (e) => {
@@ -957,7 +957,7 @@ function actDown() {
     power = 0; powerDir = 1;
     setState(S.CHARGE);
   } else if (state === S.WAIT) {
-    if (stateT < wait.fakeUntil) fail('early');
+    if (stateT < wait.fakeUntil && !wait.bell) fail('early'); // 挂着铃铛时不会被假口骗
     else if (stateT > 0.6) reelInQuietly();
   } else if (state === S.BITE) {
     startFight();
@@ -976,7 +976,13 @@ function actUp() {
 const nearBoat = () => Math.hypot(player.position.x - boat.x, player.position.z - boat.z) < 6.5;
 const dockNear = () => DOCKS.find((d) => Math.hypot(player.position.x - d.moor[0], player.position.z - d.moor[1]) < 8);
 function act2Action() {
-  if (state !== S.IDLE || bossOn) return;
+  if (bossOn) return;
+  if (state === S.WAIT && wait && !tut()) { // 等口时：挂上或取下铃铛
+    wait.bell = !wait.bell;
+    toast(wait.bell ? '铃铛挂上了：不用盯浮漂，积分打八折' : '铃铛取下了，自己盯浮漂', 2200);
+    return;
+  }
+  if (state !== S.IDLE) return;
   if (aboard || nearBoat()) toggleBoat();
   else if (shopNear()) panel.open('creel');
   else riding = !riding;
@@ -1046,18 +1052,58 @@ function onLand() {
     const kg = rand(0.3, 0.6);
     roll = { kind: 'fish', fish: f, kg, cm: 38 * Math.cbrt(kg), size01: 0.4, fakes: 0, window: 3, stamina: 6, surge: 0, pull: 0.02, w };
   }
-  wait = { roll, fakes: [], fakeUntil: -1, biteAt: Infinity, noBiteAt: Infinity };
+  wait = { roll, fakes: [], fakeUntil: -1, biteAt: Infinity, noBiteAt: Infinity, bell: false, starAt: Infinity, starRate: 0 };
   if (roll.kind === 'none') {
-    wait.noBiteAt = rand(7, 10);
+    wait.noBiteAt = rand(20, 40) * waitScale;
     // 没鱼的时候也可能有一两下假动作，骗你出手
-    if (Math.random() < 0.5) wait.fakes.push(rand(2, 6));
+    if (Math.random() < 0.6) wait.fakes.push(rand(3, wait.noBiteAt - 3));
   } else {
-    wait.biteAt = tut() ? 3 : (rand(2, 5.5) + roll.fakes * 0.9) * biteFactor(env.band, env.cur); // 假口多的鱼多等一会儿；窗口期和雨天咬得快
-    for (let i = 0; i < roll.fakes; i++) wait.fakes.push(rand(0.8, Math.max(1, wait.biteAt - 0.9)));
+    // 等多久看来的是什么：越好的鱼等得越久。好饵、隐藏钓点、窗口期和雨天会缩短；前三条鱼压短，别把新手等跑
+    const rarity = roll.kind === 'fish' ? roll.fish.rarity : 0;
+    const [lo, hi] = WAIT_RANGE[rarity];
+    const k = biteFactor(env.band, env.cur) * (1 - 0.08 * gs.bait) * (w.spot ? 0.8 : 1) * (save.caught < 3 ? 0.4 : 1) * waitScale;
+    wait.biteAt = tut() ? 3 : Math.max(2.5, rand(lo, hi) * k);
+    for (let i = 0; i < roll.fakes; i++) wait.fakes.push(rand(1.5, Math.max(2, wait.biteAt - 1.2)));
+    // 鱼星：少见以上的鱼，等到一半左右水面开始冒泡，越好的鱼泡越密
+    if (rarity >= 3 && !tut()) { wait.starAt = wait.biteAt * rand(0.35, 0.55); wait.starRate = 0.5 + (rarity - 3) * 0.6; }
     wait.fakes.sort((a, b) => a - b);
   }
   setState(S.WAIT);
 }
+
+// 各稀有度的等待时间（秒）：下标 0 是破烂
+const WAIT_RANGE = [[6, 18], [4, 10], [10, 25], [25, 50], [50, 80], [80, 120]];
+const BELL_WINDOW = 5; // 挂铃铛时的提竿窗口（秒）
+const BELL_POINTS = 0.8; // 挂铃铛钓到的鱼，积分打八折
+let waitScale = 1; // 调试用：把等待整体缩短
+// 挂着铃铛等口时，可以翻背包、看排行榜
+const canBrowse = () => state === S.IDLE || state === S.RESULT || (state === S.WAIT && wait && wait.bell);
+
+// 离开页面再回来：等待按真实时间走，不因为切走而暂停。
+// 挂着铃铛切走时，到点了就闪标签页标题提醒；不管哪种情况，回来后至少留 2 秒反应时间。
+let hiddenAt = 0, bellTimer = 0, flashTimer = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    hiddenAt = performance.now();
+    if (state === S.WAIT && wait && wait.bell && wait.biteAt < Infinity) {
+      bellTimer = setTimeout(() => {
+        let on = true;
+        document.title = '● 铃响了！回来提竿';
+        vibrate([200, 100, 200]);
+        flashTimer = setInterval(() => { on = !on; document.title = on ? '● 铃响了！回来提竿' : BASE_TITLE; }, 1000);
+      }, Math.max(0, wait.biteAt - stateT) * 1000);
+    }
+  } else {
+    clearTimeout(bellTimer); clearInterval(flashTimer);
+    if (!bossOn) document.title = BASE_TITLE;
+    if (state === S.WAIT && wait && hiddenAt) {
+      const away = (performance.now() - hiddenAt) / 1000;
+      const limit = Math.min(wait.biteAt, wait.noBiteAt) - 2;
+      stateT = Math.max(stateT, Math.min(stateT + away, limit));
+    }
+    hiddenAt = 0;
+  }
+});
 
 function reelInQuietly() {
   toast('收竿了，这竿不算');
@@ -1097,6 +1143,7 @@ function say(f, list, hold = 1.9) {
 
 function startFight() {
   const r = wait.roll;
+  r.bell = wait.bell;
   fight = {
     roll: r, tension: 0.5, stamina: r.stamina, max: r.stamina,
     redT: 0, slackT: 0, warn: 0, surgeLeft: 0,
@@ -1196,7 +1243,7 @@ function success(roll) {
   save.counts[f.id] = (save.counts[f.id] || 0) + 1;
   const wk = thisWeek();
   if (!wk.best || roll.kg > wk.best.kg) wk.best = { name: f.name, kg: roll.kg };
-  const pts = pointsOf(f, roll.kg);
+  const pts = Math.round(pointsOf(f, roll.kg) * (roll.bell ? BELL_POINTS : 1));
   save.points += pts; wk.points = (wk.points || 0) + pts;
   // 鱼护：保护鱼类放流；鱼护满了也只能放掉
   const price = priceOf(f, roll.kg);
@@ -1219,7 +1266,7 @@ function success(roll) {
     <div>${fishSvg(rar.color, 0.55 + roll.size01 * 0.45)}</div>
     <h2>${f.name}</h2>
     <div class="big">${jin(roll.kg)} · ${roll.cm.toFixed(0)} cm</div>
-    <div class="pts">+${pts} 积分</div>
+    <div class="pts">+${pts} 积分${roll.bell ? '<small>　挂铃铛八折</small>' : ''}</div>
     <div class="sub">${cheer}</div>
     ${f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : `<div class="sub">${keep}</div>`}
     ${isRecord ? `<div class="rec">${old ? '刷新个人纪录！' : '首次钓到！'}</div>` : `<div class="sub">个人纪录 ${jin(old)}</div>`}
@@ -1696,14 +1743,20 @@ function update(dt, time) {
       }
     }
     bobPos.y = 0.1 + Math.sin(time * 2.2) * 0.025 - Math.max(0, nib) * 0.09;
-    setHint(tut() ? GUIDE.wait : '等口…浮漂猛沉再提竿，小抖动是假口');
-    actEl.textContent = '提竿';
+    // 鱼星
+    const star = stateT > wait.starAt;
+    if (star && Math.random() < dt * wait.starRate) ripple(bobPos.x + rand(-1.4, 1.4), bobPos.z + rand(-1.4, 1.4), 0.5);
+    setHint(tut() ? GUIDE.wait
+      : wait.bell ? (star ? '铃铛挂着呢。水下在冒泡，有东西靠近了' : '铃铛挂好了，可以去忙别的，铃响了回来提竿')
+        : star ? '水下冒泡了，有东西在靠近，稳住' : '等口…浮漂猛沉再提竿，小抖动是假口');
+    actEl.textContent = wait.bell ? '收竿' : '提竿';
     if (stateT >= wait.biteAt) {
       setState(S.BITE);
       ripple(bobPos.x, bobPos.z, 1.5);
       vibrate([60, 30, 60]);
       actEl.classList.add('pulse');
-      setTitle('● 上钩了！');
+      setTitle(wait.bell ? '● 铃响了！' : '● 上钩了！');
+      if (wait.bell) { panel.close(); rank.close(); if (bigOn) toggleBigMap(); if (envOpen) toggleEnv(); vibrate([200, 100, 200]); } // 铃响了：把开着的面板都收起来
     } else if (stateT >= wait.noBiteAt) {
       fail('nobite');
     }
@@ -1711,9 +1764,9 @@ function update(dt, time) {
     lineOut = true;
     wantRod = 1.15;
     bobPos.y = lerp(bobPos.y, -0.42, 1 - Math.exp(-dt * 18));
-    setHint(tut() ? GUIDE.bite : '上钩了！快提竿！', true);
+    setHint(tut() ? GUIDE.bite : wait.bell ? '铃响了！快提竿！' : '上钩了！快提竿！', true);
     actEl.textContent = '提竿！';
-    if (stateT > wait.roll.window) fail('late');
+    if (stateT > (wait.bell ? BELL_WINDOW : wait.roll.window)) fail('late');
   } else if (state === S.FIGHT) {
     lineOut = true;
     updateFight(dt);
@@ -1754,6 +1807,7 @@ function update(dt, time) {
     else if (shopNear()) a2 = '进店';
     else a2 = riding ? '下车' : '骑车';
   }
+  if (state === S.WAIT && wait && !tut()) a2 = wait.bell ? '取铃铛' : '挂铃铛';
   act2El.style.display = a2 ? 'block' : 'none';
   if (a2) act2El.textContent = a2;
   bike.visible = riding && !aboard;
@@ -1837,4 +1891,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, get stateT() { return stateT; }, set waitScale(v) { waitScale = v; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
