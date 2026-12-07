@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FISH, RARITY, rollCatch, ROAST, FAIL_TITLE } from './fish.js';
 import { CREEL_MAX, priceOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
+import { initRank, weekId } from './rank.js';
 import { CAPITALS, WEATHER_NAME, BAND_NAME, timeBand, fetchWeather, fishFactor, biteFactor, noBiteDelta, fishReport } from './env.js';
 import {
   BASIN, BOUND, BRIDGE_X, DOCKS, FALL, FAR_Z, HOUSES, HULL, ISLE, LAKE, NORTH, PIER_BZ, PIER_HALF, PIER_LEN, PIER_X, POND_R, RIVER_DEEP, RIVER_ROAD, ROADS, SHED, SHOP, SHOPS, SPOTS, STEPS_X, STREAM_BRIDGE_Z, STREAM_HW, TOWER_Z, WILD, WRECK, bankZ, clamp, clampToWater, distToRoad, inBasin, inStream, isleK, landOK, nearWater, onPierAt, roadZ, spotAt, streamX, waterAt,
@@ -35,11 +36,18 @@ function srand() {
 // ───────────────────────── 存档（原型阶段放本地） ─────────────────────────
 const SAVE_KEY = 'moyutang_proto_v1';
 const save = Object.assign(
-  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 }, province: '湖北', provinceSet: false },
+  { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 }, province: '湖北', provinceSet: false,
+    nickname: '钓鱼佬' + Math.floor(1000 + Math.random() * 9000), avatarColor: Math.floor(Math.random() * 8), avatarImg: '', week: null },
   JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'),
 );
 function persist() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* 隐私模式下忽略 */ }
+}
+// 本周成绩（周一 0 点清零），排行榜的周榜用
+function thisWeek() {
+  const id = weekId();
+  if (!save.week || save.week.id !== id) save.week = { id, best: null, skunk: 0, maxStreak: 0 };
+  return save.week;
 }
 const jin = (kg) => (kg * 2).toFixed(2) + ' 斤';
 function refreshHud() {
@@ -804,6 +812,8 @@ function applyGear() {
 applyGear();
 const shopNear = () => (aboard ? null : SHOPS.find((sh) => Math.hypot(player.position.x - sh.x, player.position.z - sh.z) < sh.r)) || null;
 const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast });
+const rank = initRank({ save, persist, toast, province: () => save.province });
+$('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) rank.toggle(); });
 $('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (state === S.IDLE || state === S.RESULT) panel.toggle(); });
 
 // ───────────────────────── 输入 ─────────────────────────
@@ -812,6 +822,7 @@ const stick = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
 let holding = false; // 主按钮是否按住
 
 addEventListener('keydown', (e) => {
+  if (rank.isOpen) { if (e.code === 'Escape') rank.close(); return; }
   if (panel.isOpen) { if (e.code === 'Escape' || e.code === 'KeyB') panel.close(); return; }
   if (e.code === 'Escape') { toggleBoss(); return; }
   if (bossOn) return;
@@ -823,9 +834,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat) { act2Action(); return; }
   if (e.code === 'KeyM' && !e.repeat) { toggleBigMap(); return; }
   if (e.code === 'KeyB' && !e.repeat) { if (state === S.IDLE) panel.open(); return; }
+  if (e.code === 'KeyL' && !e.repeat) { if (state === S.IDLE) rank.open(); return; }
   keys[e.code] = true;
 });
 addEventListener('keyup', (e) => {
+  if (rank.isOpen) return;
   if (e.code === 'Space' || e.code === 'Enter') { actUp(); return; }
   keys[e.code] = false;
 });
@@ -931,7 +944,7 @@ const BASE_TITLE = document.title;
 function setTitle(t) { if (!bossOn) document.title = t; }
 
 function actDown() {
-  if (bossOn || panel.isOpen || envOpen) return;
+  if (bossOn || panel.isOpen || rank.isOpen || envOpen) return;
   holding = true;
   actEl.classList.add('down');
   if (state === S.IDLE) {
@@ -1176,6 +1189,8 @@ function success(roll) {
   if (isRecord) save.records[f.id] = roll.kg;
   if (!save.best || roll.kg > save.best.kg) save.best = { name: f.name, kg: roll.kg };
   save.counts[f.id] = (save.counts[f.id] || 0) + 1;
+  const wk = thisWeek();
+  if (!wk.best || roll.kg > wk.best.kg) wk.best = { name: f.name, kg: roll.kg };
   // 鱼护：保护鱼类放流；鱼护满了也只能放掉
   const price = priceOf(f, roll.kg);
   let keep;
@@ -1207,6 +1222,8 @@ function success(roll) {
 function fail(type, junkItem) {
   save.skunk++; save.streak++;
   save.maxStreak = Math.max(save.maxStreak, save.streak);
+  const wk = thisWeek();
+  wk.skunk++; wk.maxStreak = Math.max(wk.maxStreak, save.streak);
   if (junkItem) save.junk[junkItem.id] = (save.junk[junkItem.id] || 0) + 1;
   persist(); refreshHud();
   vibrate(type === 'snap' ? [120, 40, 120] : 60);
@@ -1570,7 +1587,7 @@ function angLerp(a, b, t) {
 }
 
 function updateMove(dt) {
-  if (panel.isOpen) { walkPhase = 0; return false; }
+  if (panel.isOpen || rank.isOpen) { walkPhase = 0; return false; }
   let ix = stick.x, iy = stick.y;
   if (keys.KeyA || keys.ArrowLeft) ix -= 1;
   if (keys.KeyD || keys.ArrowRight) ix += 1;
@@ -1804,4 +1821,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };

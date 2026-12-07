@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>摸鱼塘 · 手感原型</title>
+<title>摸鱼塘</title>
 <style>
   :root {
     --ink: #1d2a26;
@@ -161,6 +161,56 @@
     border: 0; border-radius: 10px; background: rgba(251,248,240,.9); color: var(--ink);
     font-size: 13px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 rgba(0,0,0,.1); cursor: pointer; touch-action: none;
   }
+  #rankBtn {
+    position: fixed; top: calc(186px + var(--safe-t)); right: 10px; width: 132px; padding: 7px 0;
+    border: 0; border-radius: 10px; background: rgba(29,42,38,.82); color: #ffd23f;
+    font-size: 13px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 rgba(0,0,0,.1); cursor: pointer; touch-action: none;
+  }
+  /* 排行榜 */
+  #rank { position: fixed; inset: 0; z-index: 42; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.55); padding: 12px; }
+  #rank .pbox { width: min(96vw, 480px); height: min(90vh, 720px); display: flex; flex-direction: column; background: var(--paper); border-radius: 18px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); user-select: none; }
+  .rtop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .rtop > b { font-size: 19px; }
+  .rprofile { display: flex; align-items: center; gap: 6px; border: 0; background: rgba(29,42,38,.08); border-radius: 999px; padding: 3px 12px 3px 3px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .av { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 800; flex: none; object-fit: cover; }
+  .rtabs { display: flex; gap: 5px; margin-bottom: 8px; }
+  .rtabs button { flex: 1; padding: 9px 0; border: 0; border-radius: 10px; background: rgba(29,42,38,.08); font: inherit; font-weight: 700; font-size: 14px; color: var(--ink); cursor: pointer; }
+  .rtabs button.on { background: var(--ink); color: #fff; }
+  .rseg { display: inline-flex; background: rgba(29,42,38,.08); border-radius: 8px; padding: 2px; margin: 0 6px 6px 0; }
+  .rseg button { border: 0; background: none; padding: 5px 11px; border-radius: 6px; font: inherit; font-size: 12.5px; color: #5b6a6f; cursor: pointer; }
+  .rseg button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  #rSpecies { width: 100%; padding: 8px; border: 1px solid rgba(29,42,38,.18); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; color: var(--ink); margin-bottom: 6px; }
+  .rsub { font-size: 12px; color: #5b6a6f; margin: 2px 0 6px; }
+  .rrow { display: flex; align-items: center; gap: 9px; padding: 7px 4px; border-bottom: 1px solid rgba(29,42,38,.07); cursor: pointer; font-variant-numeric: tabular-nums; }
+  .rrow.me { background: #fff3c4; border-radius: 10px; }
+  .rk { width: 26px; text-align: center; font-style: normal; font-weight: 800; color: #5b6a6f; font-size: 14px; flex: none; }
+  .rk.r1, .rk.r2, .rk.r3 { color: #fff; border-radius: 50%; height: 26px; line-height: 26px; }
+  .rk.r1 { background: #e0a83a; } .rk.r2 { background: #9aa3a8; } .rk.r3 { background: #b97a4a; }
+  .rname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .rname b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rname span, .rmeta { font-size: 11.5px; color: #5b6a6f; }
+  .rrow > b { flex: 1; font-size: 15px; }
+  .rrow em { font-style: normal; font-weight: 700; font-size: 13.5px; text-align: right; }
+  .rme { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px; border-radius: 12px; background: var(--ink); color: #fff; }
+  .rme .rname span { color: rgba(255,255,255,.75); }
+  .rme button { border: 0; border-radius: 999px; background: #ffd23f; color: var(--ink); padding: 8px 14px; font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; flex: none; }
+  .rnote { font-size: 11.5px; color: #8a9599; text-align: center; margin-top: 8px; line-height: 1.5; }
+  .rclose { margin-top: 8px; width: 100%; padding: 11px; border: 0; border-radius: 12px; background: rgba(29,42,38,.1); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .rcard { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+  .rcard h3 { margin: 6px 0 0; font-size: 20px; } .rcard p { margin: 0; color: #5b6a6f; font-size: 13.5px; line-height: 1.7; }
+  .rbig { font-size: 26px; font-weight: 800; margin: 10px 0; }
+  .rcard input:not([type=file]) { width: 220px; padding: 10px; border: 1px solid rgba(29,42,38,.2); border-radius: 10px; font: inherit; font-size: 16px; text-align: center; user-select: text; -webkit-user-select: text; }
+  .rcolors { display: flex; gap: 8px; margin: 6px 0; }
+  .rcolors button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .rcolors button.on { border-color: var(--ink); }
+  .rupload { padding: 8px 16px; border-radius: 999px; background: rgba(29,42,38,.08); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .rshare { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 16px; padding: 22px 18px; color: #fff; background: linear-gradient(160deg, #1f6f7a, #1d2a26); text-align: center; }
+  .rs-top { font-size: 22px; font-weight: 800; letter-spacing: 2px; } .rs-top span { display: block; font-size: 12px; font-weight: 400; letter-spacing: 4px; opacity: .8; margin-top: 2px; }
+  .rs-who { display: flex; align-items: center; gap: 8px; margin-top: 8px; } .rs-who span { font-size: 12px; opacity: .75; }
+  .rs-big { font-size: 34px; font-weight: 800; color: #ffd23f; margin-top: 6px; }
+  .rs-line { font-size: 17px; font-weight: 700; } .rs-roast { font-size: 14px; opacity: .85; margin-top: 4px; }
+  .rs-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; text-align: left; font-size: 12px; opacity: .9; line-height: 1.6; }
+  .rs-qr { width: 58px; height: 58px; border-radius: 6px; background: repeating-conic-gradient(#fff 0 25%, #1d2a26 0 50%) 0 0 / 14px 14px; border: 4px solid #fff; }
   /* 背包面板 */
   #panel { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.5); padding: 14px; }
   #panel .pbox { width: min(94vw, 460px); max-height: 86vh; display: flex; flex-direction: column; background: var(--paper); border-radius: 18px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); }
@@ -277,11 +327,14 @@
 <button id="act">抛竿</button>
 <button id="act2">上船</button>
 <button id="bagBtn">背包 0/30</button>
-<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 · B 背包 · M 地图 · Esc 老板键</div>
+<button id="rankBtn">排行榜</button>
+<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 · B 背包 · L 排行榜 · M 地图 · Esc 老板键</div>
 
 <div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
 
 <div id="card"><div class="box" id="cardBox"></div></div>
+
+<div id="rank"><div class="pbox" id="rankBox"></div></div>
 
 <div id="envPanel"><div class="pbox" id="envBox"></div></div>
 
