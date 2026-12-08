@@ -1,6 +1,7 @@
 // 背包面板：鱼护（卖鱼）、装备（买装备）、图鉴。卖和买只有站在店旁边才行。
-import { FISH, RARITY, JUNK } from './fish.js';
+import { FISH, RARITY, JUNK, spotOf } from './fish.js';
 import { GEAR, GEAR_KEYS, CREEL_MAX } from './economy.js';
+import { SPOTS } from './world.js';
 
 const $ = (id) => document.getElementById(id);
 const jin = (kg) => (kg * 2).toFixed(2) + ' 斤';
@@ -44,7 +45,8 @@ export function initPanel(ctx) {
     const cards = FISH.map((f) => {
       const rec = save.records[f.id], rar = RARITY[f.rarity];
       if (!rec) {
-        const where = f.spot ? '某个隐藏钓点' : f.where.map((w) => WATER[w]).join('、');
+        const sid = spotOf(f);
+        const where = f.spots ? `今天在${save.spots[sid] ? SPOTS.find((sp) => sp.id === sid).name : '某个还没发现的钓点'}` : f.where.map((w) => WATER[w]).join('、');
         return `<div class="pcard none"><b>？？？</b><span>${rar.name} · ${where}</span></div>`;
       }
       return `<div class="pcard" style="border-color:${rar.color}"><b>${f.name}</b><span>${rar.name} · 钓到 ${save.counts[f.id] || 1} 条</span><span>最大 ${jin(rec)}</span></div>`;

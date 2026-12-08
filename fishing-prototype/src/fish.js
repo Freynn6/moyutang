@@ -14,7 +14,8 @@ export const RARITY = [
 // stamina: 搏鱼基础时长(秒)；surge: 冲刺频率 0~1；pull: 鱼持续拉力
 // minDepth: 落点至少多深才会出现（0=岸边，1=塘心）；maxDepth: 最深到哪（只在岸边缓流活动的鱼）
 // where: 出现在哪片水域（pond=渔场水塘，river=长江，wild=野塘和洲心小湖，stream=支流小河）
-// spot: 隐藏钓点的专属鱼，值是钓点 id
+// spots: 只在钓点才出的鱼，值是它可能待的几个钓点（按习性挑的）。每天零点重新抽一次今天待在哪个，见 spotOf()。
+//        稀有和传说鱼全部是钓点鱼，普通水域最高只出少见
 // protect: 国家保护鱼类，钓到后自动放流
 export const FISH = [
   { id: 'baitiao', name: '白条', rarity: 1, wMin: 0.02, wMax: 0.2, weight: 24, fakes: [0, 0], window: 1.2, stamina: 4, surge: 0, pull: 0.0, minDepth: 0, where: ['pond', 'river', 'wild', 'stream'], maxDepth: 0.5 },
@@ -29,9 +30,9 @@ export const FISH = [
   { id: 'heiyu', name: '黑鱼', rarity: 3, wMin: 0.5, wMax: 6, weight: 7, fakes: [1, 3], window: 0.8, stamina: 14, surge: 0.8, pull: 0.08, minDepth: 0.2, where: ['pond', 'wild'] },
   { id: 'hualian', name: '花鲢', rarity: 3, wMin: 2, wMax: 20, weight: 6, fakes: [1, 2], window: 0.9, stamina: 20, surge: 0.55, pull: 0.1, minDepth: 0.35, where: ['pond', 'river'] },
   { id: 'huangshan', name: '黄鳝', rarity: 3, wMin: 0.1, wMax: 0.8, weight: 5, fakes: [1, 3], window: 0.8, stamina: 9, surge: 0.6, pull: 0.05, minDepth: 0.1, where: ['pond', 'wild'] },
-  { id: 'jinli', name: '锦鲤', rarity: 4, wMin: 1, wMax: 9, weight: 2.5, fakes: [2, 4], window: 0.7, stamina: 18, surge: 0.75, pull: 0.08, minDepth: 0.4, where: ['pond'] },
-  { id: 'jiayu', name: '甲鱼', rarity: 4, wMin: 0.5, wMax: 4, weight: 1.8, fakes: [2, 3], window: 0.75, stamina: 16, surge: 0.4, pull: 0.12, minDepth: 0.3, where: ['pond'] },
-  { id: 'qingyuwang', name: '青鱼王', rarity: 5, wMin: 15, wMax: 60, weight: 0.8, fakes: [3, 5], window: 0.6, stamina: 34, surge: 1, pull: 0.14, minDepth: 0.6, where: ['pond'] },
+  { id: 'jinli', name: '锦鲤', rarity: 4, wMin: 1, wMax: 9, weight: 6, fakes: [2, 4], window: 0.7, stamina: 18, surge: 0.75, pull: 0.08, minDepth: 0.4, where: [], spots: ['lake', 'pondcore', 'wild'] },
+  { id: 'jiayu', name: '甲鱼', rarity: 4, wMin: 0.5, wMax: 4, weight: 6, fakes: [2, 3], window: 0.75, stamina: 16, surge: 0.4, pull: 0.12, minDepth: 0.3, where: [], spots: ['wild', 'lake', 'pondcore', 'basin'] },
+  { id: 'qingyuwang', name: '青鱼王', rarity: 5, wMin: 15, wMax: 60, weight: 3, fakes: [3, 5], window: 0.6, stamina: 34, surge: 1, pull: 0.14, minDepth: 0.6, where: [], spots: ['pondcore', 'wild', 'lake'] },
   // 长江：水大流急，鱼普遍更能冲；稀有的都在深水，得上码头才够得着
   { id: 'makou', name: '马口', rarity: 1, wMin: 0.03, wMax: 0.3, weight: 22, fakes: [0, 1], window: 1.0, stamina: 5, surge: 0.3, pull: 0.03, minDepth: 0, where: ['stream'] },
   { id: 'pangpi', name: '鳑鲏', rarity: 1, wMin: 0.005, wMax: 0.03, weight: 12, fakes: [0, 1], window: 1.2, stamina: 3, surge: 0, pull: 0.0, minDepth: 0, where: ['pond', 'wild'] },
@@ -46,23 +47,23 @@ export const FISH = [
   { id: 'hongwei', name: '红尾鲌', rarity: 3, wMin: 0.5, wMax: 8, weight: 6, fakes: [1, 3], window: 0.8, stamina: 14, surge: 0.8, pull: 0.07, minDepth: 0.3, where: ['river'] },
   { id: 'jiangtuan', name: '江团', rarity: 3, wMin: 0.5, wMax: 8, weight: 5, fakes: [1, 3], window: 0.85, stamina: 16, surge: 0.5, pull: 0.1, minDepth: 0.4, where: ['river'] },
   { id: 'qingyu', name: '青鱼', rarity: 3, wMin: 3, wMax: 40, weight: 4, fakes: [1, 3], window: 0.85, stamina: 24, surge: 0.6, pull: 0.12, minDepth: 0.5, where: ['river'] },
-  { id: 'guiyu', name: '鳜鱼', rarity: 4, wMin: 0.3, wMax: 5, weight: 3, fakes: [2, 4], window: 0.7, stamina: 16, surge: 0.8, pull: 0.08, minDepth: 0.4, where: ['river'] },
-  { id: 'ganyu', name: '鳡鱼', rarity: 4, wMin: 3, wMax: 40, weight: 2, fakes: [2, 4], window: 0.65, stamina: 26, surge: 1, pull: 0.12, minDepth: 0.6, where: ['river'] },
-  { id: 'manli', name: '鳗鲡', rarity: 4, wMin: 0.3, wMax: 4, weight: 2, fakes: [2, 4], window: 0.7, stamina: 17, surge: 0.9, pull: 0.07, minDepth: 0.5, where: ['river'] },
-  { id: 'daoyu', name: '长江刀鱼', rarity: 4, wMin: 0.05, wMax: 0.3, weight: 1.6, fakes: [2, 4], window: 0.6, stamina: 8, surge: 0.7, pull: 0.03, minDepth: 0.5, where: ['river'] },
-  { id: 'yanzhiyu', name: '胭脂鱼', rarity: 4, wMin: 1, wMax: 20, weight: 1.2, fakes: [2, 4], window: 0.7, stamina: 22, surge: 0.6, pull: 0.1, minDepth: 0.6, where: ['river'], protect: true },
-  { id: 'shiyu', name: '鲥鱼', rarity: 5, wMin: 0.5, wMax: 3.5, weight: 0.7, fakes: [3, 5], window: 0.55, stamina: 18, surge: 1, pull: 0.08, minDepth: 0.75, where: ['river'], protect: true },
-  { id: 'dakounian', name: '大口鲶', rarity: 5, wMin: 8, wMax: 45, weight: 0.8, fakes: [3, 5], window: 0.6, stamina: 36, surge: 0.9, pull: 0.16, minDepth: 0.7, where: ['river'] },
-  { id: 'zhonghuaxun', name: '中华鲟', rarity: 5, wMin: 30, wMax: 250, weight: 0.4, fakes: [3, 5], window: 0.6, stamina: 42, surge: 0.7, pull: 0.18, minDepth: 0.9, where: ['river'], protect: true },
+  { id: 'guiyu', name: '鳜鱼', rarity: 4, wMin: 0.3, wMax: 5, weight: 9, fakes: [2, 4], window: 0.7, stamina: 16, surge: 0.8, pull: 0.08, minDepth: 0.4, where: [], spots: ['steps', 'basin', 'bridge', 'wreck'] },
+  { id: 'ganyu', name: '鳡鱼', rarity: 4, wMin: 3, wMax: 40, weight: 9, fakes: [2, 4], window: 0.65, stamina: 26, surge: 1, pull: 0.12, minDepth: 0.6, where: [], spots: ['wreck', 'north', 'bridge'] },
+  { id: 'manli', name: '鳗鲡', rarity: 4, wMin: 0.3, wMax: 4, weight: 6, fakes: [2, 4], window: 0.7, stamina: 17, surge: 0.9, pull: 0.07, minDepth: 0.5, where: [], spots: ['fall', 'basin', 'steps', 'wreck'] },
+  { id: 'daoyu', name: '长江刀鱼', rarity: 4, wMin: 0.05, wMax: 0.3, weight: 9, fakes: [2, 4], window: 0.6, stamina: 8, surge: 0.7, pull: 0.03, minDepth: 0.5, where: [], spots: ['north', 'steps', 'wreck'] },
+  { id: 'yanzhiyu', name: '胭脂鱼', rarity: 4, wMin: 1, wMax: 20, weight: 9, fakes: [2, 4], window: 0.7, stamina: 22, surge: 0.6, pull: 0.1, minDepth: 0.6, where: [], spots: ['basin', 'north', 'steps', 'bridge'], protect: true },
+  { id: 'shiyu', name: '鲥鱼', rarity: 5, wMin: 0.5, wMax: 3.5, weight: 3, fakes: [3, 5], window: 0.55, stamina: 18, surge: 1, pull: 0.08, minDepth: 0.75, where: [], spots: ['north', 'wreck'], protect: true },
+  { id: 'dakounian', name: '大口鲶', rarity: 5, wMin: 8, wMax: 45, weight: 3, fakes: [3, 5], window: 0.6, stamina: 36, surge: 0.9, pull: 0.16, minDepth: 0.7, where: [], spots: ['wreck', 'bridge', 'basin'] },
+  { id: 'zhonghuaxun', name: '中华鲟', rarity: 5, wMin: 30, wMax: 250, weight: 2, fakes: [3, 5], window: 0.6, stamina: 42, surge: 0.7, pull: 0.18, minDepth: 0.9, where: [], spots: ['bridge', 'wreck', 'north'], protect: true },
   // 隐藏钓点的专属鱼：只有抛进对应钓点的范围才会出
-  { id: 'douyu', name: '中华斗鱼', rarity: 3, wMin: 0.005, wMax: 0.02, weight: 10, fakes: [1, 2], window: 0.85, stamina: 5, surge: 0.5, pull: 0.01, minDepth: 0, where: [], spot: 'wild' },
-  { id: 'xishiban', name: '溪石斑', rarity: 3, wMin: 0.03, wMax: 0.3, weight: 10, fakes: [1, 2], window: 0.8, stamina: 7, surge: 0.7, pull: 0.03, minDepth: 0, where: [], spot: 'fall' },
-  { id: 'qingbo', name: '青波', rarity: 4, wMin: 0.5, wMax: 6, weight: 18, fakes: [2, 4], window: 0.7, stamina: 18, surge: 0.8, pull: 0.09, minDepth: 0, where: [], spot: 'steps' },
-  { id: 'tubuyu', name: '土步鱼', rarity: 3, wMin: 0.03, wMax: 0.25, weight: 22, fakes: [1, 3], window: 0.85, stamina: 6, surge: 0.3, pull: 0.03, minDepth: 0, where: [], spot: 'basin' },
-  { id: 'changjiangxun', name: '长江鲟', rarity: 5, wMin: 5, wMax: 30, weight: 7, fakes: [3, 5], window: 0.6, stamina: 32, surge: 0.8, pull: 0.15, minDepth: 0, where: [], spot: 'bridge', protect: true },
-  { id: 'yinyu', name: '银鱼', rarity: 3, wMin: 0.003, wMax: 0.015, weight: 10, fakes: [1, 2], window: 0.8, stamina: 4, surge: 0.4, pull: 0.0, minDepth: 0, where: [], spot: 'lake' },
-  { id: 'hetun', name: '河豚', rarity: 4, wMin: 0.2, wMax: 1.5, weight: 18, fakes: [2, 4], window: 0.7, stamina: 13, surge: 0.6, pull: 0.06, minDepth: 0, where: [], spot: 'wreck' },
-  { id: 'yuankoutongyu', name: '圆口铜鱼', rarity: 4, wMin: 0.3, wMax: 3, weight: 18, fakes: [2, 4], window: 0.7, stamina: 15, surge: 0.7, pull: 0.07, minDepth: 0, where: [], spot: 'north', protect: true },
+  { id: 'douyu', name: '中华斗鱼', rarity: 3, wMin: 0.005, wMax: 0.02, weight: 10, fakes: [1, 2], window: 0.85, stamina: 5, surge: 0.5, pull: 0.01, minDepth: 0, where: [], spots: ['wild', 'lake'] },
+  { id: 'xishiban', name: '溪石斑', rarity: 3, wMin: 0.03, wMax: 0.3, weight: 10, fakes: [1, 2], window: 0.8, stamina: 7, surge: 0.7, pull: 0.03, minDepth: 0, where: [], spots: ['fall'] },
+  { id: 'qingbo', name: '青波', rarity: 4, wMin: 0.5, wMax: 6, weight: 18, fakes: [2, 4], window: 0.7, stamina: 18, surge: 0.8, pull: 0.09, minDepth: 0, where: [], spots: ['steps', 'bridge', 'north'] },
+  { id: 'tubuyu', name: '土步鱼', rarity: 3, wMin: 0.03, wMax: 0.25, weight: 22, fakes: [1, 3], window: 0.85, stamina: 6, surge: 0.3, pull: 0.03, minDepth: 0, where: [], spots: ['basin', 'steps', 'fall'] },
+  { id: 'changjiangxun', name: '长江鲟', rarity: 5, wMin: 5, wMax: 30, weight: 7, fakes: [3, 5], window: 0.6, stamina: 32, surge: 0.8, pull: 0.15, minDepth: 0, where: [], spots: ['bridge', 'wreck', 'north'], protect: true },
+  { id: 'yinyu', name: '银鱼', rarity: 3, wMin: 0.003, wMax: 0.015, weight: 10, fakes: [1, 2], window: 0.8, stamina: 4, surge: 0.4, pull: 0.0, minDepth: 0, where: [], spots: ['lake', 'wild', 'pondcore'] },
+  { id: 'hetun', name: '河豚', rarity: 4, wMin: 0.2, wMax: 1.5, weight: 18, fakes: [2, 4], window: 0.7, stamina: 13, surge: 0.6, pull: 0.06, minDepth: 0, where: [], spots: ['wreck', 'north'] },
+  { id: 'yuankoutongyu', name: '圆口铜鱼', rarity: 4, wMin: 0.3, wMax: 3, weight: 18, fakes: [2, 4], window: 0.7, stamina: 15, surge: 0.7, pull: 0.07, minDepth: 0, where: [], spots: ['north', 'bridge', 'steps'], protect: true },
 ];
 
 export const JUNK = [
@@ -92,23 +93,49 @@ function randInt(a, b) {
 }
 
 // depth01: 落点深度，0=贴岸，1=塘心。越深，少见以上的鱼权重越高。
+// ── 钓点鱼每天换地方 ──
+// 按日期固定：同一天所有人看到的分布一样（正式版由服务器下发）。dayShift 只给测试预览用。
+let dayShift = 0;
+export function shiftDay(n) { dayShift = n; }
+const dayId = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5) + dayShift;
+const mix = (day, id) => { let h = (day * 2654435761) >>> 0; for (const c of id) h = (Math.imul(h ^ c.charCodeAt(0), 16777619)) >>> 0; return h; };
+let spotCache = { day: null, map: null };
+function dailySpots() {
+  const day = dayId();
+  if (spotCache.day === day) return spotCache.map;
+  const list = FISH.filter((f) => f.spots), map = new Map(), count = {};
+  for (const f of list) { const sp = f.spots[mix(day, f.id) % f.spots.length]; map.set(f.id, sp); count[sp] = (count[sp] || 0) + 1; }
+  // 保证每个钓点当天至少有一种：空着的钓点，从鱼最多的钓点里调一种能来的过来
+  for (const sp of [...new Set(list.flatMap((f) => f.spots))].sort()) {
+    if (count[sp]) continue;
+    const mover = list.filter((f) => f.spots.includes(sp) && count[map.get(f.id)] > 1)
+      .sort((a, b) => count[map.get(b.id)] - count[map.get(a.id)] || mix(day, a.id) - mix(day, b.id))[0];
+    if (!mover) continue;
+    count[map.get(mover.id)]--; map.set(mover.id, sp); count[sp] = 1;
+  }
+  spotCache = { day, map };
+  return map;
+}
+// 这种鱼今天在哪个钓点（不是钓点鱼返回 null）
+export const spotOf = (f) => (f.spots ? dailySpots().get(f.id) : null);
+
 // 某种鱼在这个落点的出现权重（0 = 不会出）。出鱼判定和概率表都用它，保证两边一致。
 // maxDepth 只管长江：有些鱼在江里只待在岸边缓流
 function fishWeight(f, depth01, waterId, spotId, bait, mult) {
-  const inPool = f.spot ? f.spot === spotId
+  const inPool = f.spots ? spotOf(f) === spotId
     : f.where.includes(waterId) && depth01 >= f.minDepth && (waterId !== 'river' || f.maxDepth === undefined || depth01 <= f.maxDepth);
   if (!inPool) return 0;
-  return mult(f) * f.weight * (f.rarity >= 3 && !f.spot ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1);
+  return mult(f) * f.weight * (f.rarity >= 3 && !f.spots ? 0.4 + 1.8 * depth01 : 1) * (f.rarity >= 3 ? 1 + 0.25 * bait : 1);
 }
 
-// 一片水域里每种鱼的大致概率：从岸边到深水均匀取 20 个落点求平均（不含隐藏钓点的专属鱼）
-export function catchTable(waterId, bait = 0, mult = () => 1, noBiteAdd = 0) {
+// 一片水域里每种鱼的大致概率：从岸边到深水均匀取 20 个落点求平均。给了 spotId 就算上那个钓点的专属鱼
+export function catchTable(waterId, bait = 0, mult = () => 1, noBiteAdd = 0, spotId = null) {
   const noBite = Math.max(0.02, NO_BITE_CHANCE - 0.02 * bait + noBiteAdd), hook = 1 - noBite - JUNK_CHANCE;
   const acc = new Map();
   let empty = 0;
   const N = 20;
   for (let i = 0; i < N; i++) {
-    const ws = FISH.map((f) => [f, fishWeight(f, (i + 0.5) / N, waterId, null, bait, mult)]).filter(([, w]) => w > 0);
+    const ws = FISH.map((f) => [f, fishWeight(f, (i + 0.5) / N, waterId, spotId, bait, mult)]).filter(([, w]) => w > 0);
     const total = ws.reduce((a, [, w]) => a + w, 0);
     if (!total) { empty += 1 / N; continue; }
     for (const [f, w] of ws) acc.set(f, (acc.get(f) || 0) + w / total / N);

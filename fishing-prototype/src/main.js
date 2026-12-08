@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FISH, RARITY, rollCatch, catchTable, ROAST, FAIL_TITLE } from './fish.js';
+import { FISH, RARITY, rollCatch, catchTable, shiftDay, ROAST, FAIL_TITLE } from './fish.js';
 import { CREEL_MAX, priceOf, pointsOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
 import { initRank, weekId } from './rank.js';
@@ -815,7 +815,8 @@ const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: app
 const rank = initRank({
   save, persist, toast, province: () => save.province,
   // 鱼情表：按现在的时段、天气和饵料估算长江和渔场各种鱼的概率
-  table: (waterId) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur)),
+  table: (waterId, spotId = null) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur), spotId),
+  spots: () => SPOTS,
   envText: () => `${BAND_NAME[env.band]} · ${WEATHER_NAME[env.cur]}`,
 });
 $('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (canBrowse()) rank.toggle(); });
@@ -942,7 +943,7 @@ function discover(id) {
   if (save.spots[id]) return;
   save.spots[id] = true;
   persist(); refreshHud();
-  toast(`发现隐藏钓点：${SPOTS.find((sp) => sp.id === id).name}`, 3200);
+  toast(`发现钓点：${SPOTS.find((sp) => sp.id === id).name}　这里有别处钓不到的鱼`, 3600);
   vibrate([40, 40, 90]);
 }
 const BASE_TITLE = document.title;
@@ -1591,7 +1592,7 @@ function updateEnv(dt, time) {
 }
 
 // 天气面板：鱼情、选省份、测试用的预览
-let envOpen = false;
+let envOpen = false, pvDay = 0;
 function renderEnv() {
   const [t, w] = fishReport(env.band, env.cur);
   const btn = (attr, val, label, on) => `<button data-${attr}="${val}" class="${on ? 'on' : ''}">${label}</button>`;
@@ -1604,6 +1605,7 @@ function renderEnv() {
     <div class="phead" style="margin-top:12px"><b>预览</b>　只是测试用，正式版没有</div>
     <div class="egrid">${[['', '实时'], ['6.4', '清晨'], ['12', '白天'], ['18.5', '傍晚'], ['23', '夜晚']].map(([v, l]) => btn('pvt', v, l, String(env.pvTime ?? '') === v)).join('')}</div>
     <div class="egrid" style="margin-top:6px">${[['', '实时'], ...Object.entries(WEATHER_NAME)].map(([v, l]) => btn('pvw', v, l, (env.pvWeather || '') === v)).join('')}</div>
+    <div class="egrid" style="margin-top:6px">${[[0, '今天的钓点'], [1, '明天的'], [2, '后天的']].map(([v, l]) => btn('pvd', v, l, pvDay === v)).join('')}</div>
     <button id="envClose">关闭</button>`;
 }
 function toggleEnv() {
@@ -1622,6 +1624,7 @@ $('envPanel').addEventListener('click', (e) => {
     env.live = false; loadWeather();
   } else if (d.pvt !== undefined) env.pvTime = d.pvt === '' ? null : Number(d.pvt);
   else if (d.pvw !== undefined) env.pvWeather = d.pvw || null;
+  else if (d.pvd !== undefined) { pvDay = Number(d.pvd); shiftDay(pvDay); }
   renderEnv();
 });
 if (!save.provinceSet) setTimeout(() => { if (state === S.IDLE && save.tutorialDone) toast('点左上角的天气，可以选你的省份', 3200); }, 5000);

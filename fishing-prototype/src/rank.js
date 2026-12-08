@@ -3,7 +3,7 @@
 // 每个榜都能在两个维度之间切换：积分（钓到鱼得分）和空军（提竿后没钓上来的竿数）。
 // 另有一页“鱼与积分”：长江和渔场各能钓到哪些鱼、概率多少、值多少积分。
 // 现在没有服务器，除了“我”以外的玩家和各省的数字都是按周固定生成的模拟数据。
-import { RARITY } from './fish.js';
+import { RARITY, spotOf } from './fish.js';
 import { CAPITALS } from './env.js';
 import { pointsRange } from './economy.js';
 
@@ -139,8 +139,24 @@ export function initRank(ctx) {
     };
     return `${head()}<div class="rsub">概率按现在的情况估算（${ctx.envText()}），时段、天气、饵料变了会跟着变。同一种鱼，个头越大积分越高。</div>
       <div class="plist rlist">${section('长江', 'river', '岸边到江心取平均，越深好鱼越多')}${section('渔场', 'pond', '村口水塘')}
-      <div class="rsub" style="margin-top:12px">野塘、小河和 8 个隐藏钓点另有别处钓不到的鱼，自己去找。</div></div>
+      ${spotsHtml()}</div>
       <button class="rclose" data-act="close">关闭</button>`;
+  }
+
+  // 钓点专属鱼：稀有和传说鱼只在钓点出。没发现的钓点、没钓到过的鱼都先打问号
+  function spotsHtml() {
+    const spots = ctx.spots(), found = spots.filter((sp) => save.spots[sp.id]).length;
+    const blocks = spots.map((sp) => {
+      if (!save.spots[sp.id]) return '<div class="rspot none"><b>？？？</b><span>还没发现的钓点</span></div>';
+      const rows = ctx.table(sp.water, sp.id).fish.filter((x) => spotOf(x.fish) === sp.id).map(({ fish: f, p }) => {
+        const [lo, hi] = pointsRange(f), known = !!save.records[f.id];
+        return `<tr><td><span class="dotc" style="background:${RARITY[f.rarity].color}"></span>${known ? f.name : '？？？'}<small>${RARITY[f.rarity].name}${f.protect && known ? ' · 保护' : ''}</small></td>
+          <td>${p >= 0.001 ? (p * 100).toFixed(1) : '<0.1'}%</td><td>${lo}–${hi}</td></tr>`;
+      }).join('');
+      return `<div class="rspot"><b>${sp.name}</b></div><table class="rtable">${rows}</table>`;
+    }).join('');
+    return `<div class="rh">今日钓点<span>已发现 ${found}/${spots.length} · 每天零点刷新</span></div>
+      <div class="rsub">稀有和传说鱼只在钓点才有，而且每天换地方：今天在这个钓点，明天可能就去了别处。要把竿抛进钓点的范围里才会出。钓到之前只显示稀有度。</div>${blocks}`;
   }
 
   function detailHtml() {

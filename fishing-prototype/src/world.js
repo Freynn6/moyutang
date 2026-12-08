@@ -42,16 +42,17 @@ export const DOCKS = [
   { moor: [STEPS_X, bankZ(STEPS_X) - 4.2], land: [STEPS_X, bankZ(STEPS_X) + 1.6] },
 ];
 
-// 隐藏钓点：走近或者抛进去就算发现，各有一种别处钓不到的鱼
+// 钓点：走近或者抛进去就算发现。每个钓点都有别处钓不到的鱼，稀有和传说鱼只在钓点出
 export const SPOTS = [
-  { id: 'wild', name: '芦苇野塘', x: WILD.x, z: WILD.z, r: WILD.r },
-  { id: 'fall', name: '瀑布潭', x: FALL.x, z: FALL.z, r: FALL.r },
-  { id: 'steps', name: '石阶回水湾', x: STEPS_X, z: bankZ(STEPS_X) - 9, r: 14 },
-  { id: 'basin', name: '废弃船坞', x: 290, z: bankZ(290) + 9, r: 11 },
-  { id: 'bridge', name: '桥墩深槽', x: BRIDGE_X, z: bankZ(BRIDGE_X) - 20, r: 20 },
-  { id: 'lake', name: '洲心小湖', x: LAKE.x, z: LAKE.z, r: LAKE.r },
-  { id: 'wreck', name: '沉船浅滩', x: WRECK.x, z: WRECK.z, r: 17 },
-  { id: 'north', name: '对岸江滩', x: -175, z: FAR_Z + 16, r: 18 },
+  { id: 'pondcore', name: '塘心深窝', water: 'pond', x: 0, z: 0, r: 4.5 },
+  { id: 'wild', name: '芦苇野塘', water: 'wild', x: WILD.x, z: WILD.z, r: WILD.r },
+  { id: 'fall', name: '瀑布潭', water: 'stream', x: FALL.x, z: FALL.z, r: FALL.r },
+  { id: 'steps', name: '石阶回水湾', water: 'river', x: STEPS_X, z: bankZ(STEPS_X) - 9, r: 14 },
+  { id: 'basin', name: '废弃船坞', water: 'river', x: 290, z: bankZ(290) + 9, r: 11 },
+  { id: 'bridge', name: '桥墩深槽', water: 'river', x: BRIDGE_X, z: bankZ(BRIDGE_X) - 20, r: 20 },
+  { id: 'lake', name: '洲心小湖', water: 'wild', x: LAKE.x, z: LAKE.z, r: LAKE.r },
+  { id: 'wreck', name: '沉船浅滩', water: 'river', x: WRECK.x, z: WRECK.z, r: 17 },
+  { id: 'north', name: '对岸江滩', water: 'river', x: -175, z: FAR_Z + 16, r: 18 },
 ];
 export const spotAt = (x, z) => { for (const sp of SPOTS) if (Math.hypot(x - sp.x, z - sp.z) <= sp.r) return sp.id; return null; };
 
