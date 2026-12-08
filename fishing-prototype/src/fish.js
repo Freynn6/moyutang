@@ -129,13 +129,15 @@ function fishWeight(f, depth01, waterId, spotId, bait, mult) {
 }
 
 // 一片水域里每种鱼的大致概率：从岸边到深水均匀取 20 个落点求平均。给了 spotId 就算上那个钓点的专属鱼
-export function catchTable(waterId, bait = 0, mult = () => 1, noBiteAdd = 0, spotId = null) {
+// depths: 指定用哪些落点深度来平均（钓点用它自己范围内真实的深度）；不给就从岸边到深水均匀取 20 个
+export function catchTable(waterId, bait = 0, mult = () => 1, noBiteAdd = 0, spotId = null, depths = null) {
   const noBite = Math.max(0.02, NO_BITE_CHANCE - 0.02 * bait + noBiteAdd), hook = 1 - noBite - JUNK_CHANCE;
   const acc = new Map();
   let empty = 0;
-  const N = 20;
-  for (let i = 0; i < N; i++) {
-    const ws = FISH.map((f) => [f, fishWeight(f, (i + 0.5) / N, waterId, spotId, bait, mult)]).filter(([, w]) => w > 0);
+  const ds = depths && depths.length ? depths : Array.from({ length: 20 }, (_, i) => (i + 0.5) / 20);
+  const N = ds.length;
+  for (const depth of ds) {
+    const ws = FISH.map((f) => [f, fishWeight(f, depth, waterId, spotId, bait, mult)]).filter(([, w]) => w > 0);
     const total = ws.reduce((a, [, w]) => a + w, 0);
     if (!total) { empty += 1 / N; continue; }
     for (const [f, w] of ws) acc.set(f, (acc.get(f) || 0) + w / total / N);

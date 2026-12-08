@@ -175,7 +175,12 @@
   .rtable td:nth-child(n+2), .rtable th:nth-child(n+2) { text-align: right; }
   .rtable .dotc { display: inline-block; margin-right: 6px; }
   .rtable small { color: #8a9599; margin-left: 4px; }
-  .rspot { margin: 10px 0 2px; font-size: 14px; } .rspot.none { opacity: .6; } .rspot span { font-size: 12px; color: #5b6a6f; margin-left: 8px; }
+  .rspot { margin: 8px 0 2px; font-size: 14px; } .rspot.none { opacity: .6; padding: 8px 10px; } .rspot span { font-size: 12px; color: #5b6a6f; margin-left: 8px; }
+  details.rspot { border: 1px solid rgba(29,42,38,.14); border-radius: 10px; padding: 0 10px; background: #fff; }
+  details.rspot summary { padding: 9px 0; cursor: pointer; list-style-position: inside; }
+  details.rspot[open] { padding-bottom: 8px; }
+  details.rspot .rtable th { background: #fff; position: static; }
+  .rtable tr.own td { background: #fff7dc; font-weight: 600; }
   .rh { margin: 14px 0 4px; font-size: 16px; font-weight: 800; } .rh:first-child { margin-top: 0; }
   .rh span { font-size: 12px; font-weight: 400; color: #5b6a6f; margin-left: 8px; }
   /* 排行榜 */

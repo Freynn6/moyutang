@@ -143,20 +143,25 @@ export function initRank(ctx) {
       <button class="rclose" data-act="close">关闭</button>`;
   }
 
-  // 钓点专属鱼：稀有和传说鱼只在钓点出。没发现的钓点、没钓到过的鱼都先打问号
+  // 今日钓点：发现（解锁）了的钓点，列出今天在那里能钓到的全部鱼和概率；没发现的打问号
   function spotsHtml() {
     const spots = ctx.spots(), found = spots.filter((sp) => save.spots[sp.id]).length;
+    const row = ({ fish: f, p }, own) => {
+      const [lo, hi] = pointsRange(f);
+      return `<tr class="${own ? 'own' : ''}"><td><span class="dotc" style="background:${RARITY[f.rarity].color}"></span>${f.name}<small>${own ? `${RARITY[f.rarity].name} · 今日限定` : ''}${f.protect ? ' · 保护' : ''}</small></td>
+        <td>${p >= 0.001 ? (p * 100).toFixed(1) : '<0.1'}%</td><td>${lo}–${hi}</td></tr>`;
+    };
     const blocks = spots.map((sp) => {
       if (!save.spots[sp.id]) return '<div class="rspot none"><b>？？？</b><span>还没发现的钓点</span></div>';
-      const rows = ctx.table(sp.water, sp.id).fish.filter((x) => spotOf(x.fish) === sp.id).map(({ fish: f, p }) => {
-        const [lo, hi] = pointsRange(f), known = !!save.records[f.id];
-        return `<tr><td><span class="dotc" style="background:${RARITY[f.rarity].color}"></span>${known ? f.name : '？？？'}<small>${RARITY[f.rarity].name}${f.protect && known ? ' · 保护' : ''}</small></td>
-          <td>${p >= 0.001 ? (p * 100).toFixed(1) : '<0.1'}%</td><td>${lo}–${hi}</td></tr>`;
-      }).join('');
-      return `<div class="rspot"><b>${sp.name}</b></div><table class="rtable">${rows}</table>`;
+      const t = ctx.table(sp.water, sp.id);
+      const own = t.fish.filter((x) => spotOf(x.fish) === sp.id), rest = t.fish.filter((x) => spotOf(x.fish) !== sp.id);
+      const hook = t.fish.reduce((a, x) => a + x.p, 0);
+      return `<details class="rspot"><summary><b>${sp.name}</b><span>今日：${own.map((x) => x.fish.name).join('、') || '无'}</span></summary>
+        <div class="rsub">每一竿：上鱼 ${(hook * 100).toFixed(0)}% · 空等 ${(t.none * 100).toFixed(0)}% · 破烂 ${(t.junk * 100).toFixed(0)}%</div>
+        <table class="rtable"><tr><th>鱼</th><th>概率</th><th>积分</th></tr>${own.map((x) => row(x, true)).join('')}${rest.map((x) => row(x, false)).join('')}</table></details>`;
     }).join('');
     return `<div class="rh">今日钓点<span>已发现 ${found}/${spots.length} · 每天零点刷新</span></div>
-      <div class="rsub">稀有和传说鱼只在钓点才有，而且每天换地方：今天在这个钓点，明天可能就去了别处。要把竿抛进钓点的范围里才会出。钓到之前只显示稀有度。</div>${blocks}`;
+      <div class="rsub">稀有和传说鱼只在钓点才有，而且每天换地方。发现一个钓点，就能在这里看到它今天的全部鱼和概率，点开查看。要把竿抛进钓点的范围里才算。</div>${blocks}`;
   }
 
   function detailHtml() {

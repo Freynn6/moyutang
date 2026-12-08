@@ -812,10 +812,19 @@ function applyGear() {
 applyGear();
 const shopNear = () => (aboard ? null : SHOPS.find((sh) => Math.hypot(player.position.x - sh.x, player.position.z - sh.z) < sh.r)) || null;
 const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast });
+// 一个钓点范围内真实的落点深度：在圆里均匀取点，只留确实落在这个钓点水面上的
+function spotDepths(spotId) {
+  const sp = SPOTS.find((x) => x.id === spotId), out = [];
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+    const x = sp.x + (i / 4) * sp.r, z = sp.z + (j / 4) * sp.r, w = waterAt(x, z);
+    if (w && w.spot === spotId) out.push(w.depth);
+  }
+  return out;
+}
 const rank = initRank({
   save, persist, toast, province: () => save.province,
   // 鱼情表：按现在的时段、天气和饵料估算长江和渔场各种鱼的概率
-  table: (waterId, spotId = null) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur), spotId),
+  table: (waterId, spotId = null) => catchTable(waterId, gs.bait, (f) => fishFactor(f, env.band, env.cur), noBiteDelta(env.cur), spotId, spotId ? spotDepths(spotId) : null),
   spots: () => SPOTS,
   envText: () => `${BAND_NAME[env.band]} · ${WEATHER_NAME[env.cur]}`,
 });
