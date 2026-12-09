@@ -118,7 +118,7 @@
   #showFx { position: fixed; inset: 0; z-index: 30; display: none; pointer-events: none; }
   #sfDim { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 45%, rgba(10,14,20,0) 18%, rgba(10,14,20,.95) 75%); }
   #sfFlash { position: absolute; inset: 0; opacity: 0; background: #fff; }
-  #sfText { position: absolute; left: 0; right: 0; top: calc(13% + var(--safe-t)); text-align: center; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+  #sfText { position: absolute; left: 0; right: 0; top: calc(13% + var(--safe-t)); text-align: center; color: #fff; text-shadow: 0 0 14px rgba(0,0,0,.85), 0 2px 4px rgba(0,0,0,.8); }
   #sfTag { display: none; padding: 3px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; text-shadow: none; }
   #sfName { font-size: 46px; font-weight: 900; line-height: 1.25; letter-spacing: 2px; }
   #sfName.pop { animation: sfpop .35s cubic-bezier(.2,1.6,.4,1); }
@@ -130,7 +130,8 @@
   @keyframes stamp { from { transform: scale(2.6) rotate(-14deg); opacity: 0; } }
   #sfBig { display: none; font-size: 64px; font-weight: 900; color: #ffd23f; letter-spacing: 10px; text-shadow: 0 0 24px rgba(255,210,63,.9), 0 3px 0 #b7791f; animation: sfbig .6s cubic-bezier(.2,1.5,.4,1); }
   @keyframes sfbig { from { transform: scale(3); opacity: 0; } }
-  #showFx[data-r="5"] #sfName { color: #ffe9a8; }
+  #showFx[data-r="5"] #sfName { font-size: 54px; }
+  #showFx[data-r="4"] #sfText, #showFx[data-r="5"] #sfText { top: calc(7% + var(--safe-t)); }
   @media (max-width: 480px) { #sfName { font-size: 36px; } #sfBig { font-size: 46px; } }
 
   /* 摇杆 */

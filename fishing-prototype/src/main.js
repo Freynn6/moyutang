@@ -1355,11 +1355,11 @@ function burst(at, power, color) {
 function startShow(roll, from, stamps, pts, cardHtml) {
   const f = roll.fish, r = f.rarity;
   const model = makeFishModel(f);
-  const size = clamp(roll.cm / 100, 0.22, 2.4) * 1.9 + 0.25; // 比真实尺寸夸大一些，不然小鱼看不见
+  const size = clamp(roll.cm / 100, 0.42, 2.4) * 1.9 + 0.25 + (r >= 5 ? 0.5 : 0); // 比真实尺寸夸大，小鱼有下限，传说鱼再大一号
   model.scale.setScalar(size);
   if (r >= 3) setSilhouette(model, true); // 少见以上先给剪影
   scene.add(model);
-  const to = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.7, 2.0 + (r >= 4 ? 0.5 : 0) + size * 0.2, player.position.z + Math.cos(yaw) * 1.7);
+  const to = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.7, 2.0 + (r >= 4 ? 0.3 : 0) + size * 0.12, player.position.z + Math.cos(yaw) * 1.7);
   show = {
     roll, r, model, size, from, to, stamps, pts, cardHtml, t: 0,
     reveal: r >= 3 ? SHOW_LEAP[r] + SHOW_HOLD[r] : SHOW_LEAP[r] * 0.55, revealed: false, stampN: 0,
@@ -1388,7 +1388,7 @@ function updateShow(dt, time) {
   const a = clamp(s.t / SHOW_LEAP[r], 0, 1), e = 1 - Math.pow(1 - a, 2.4);
   s.model.position.lerpVectors(s.from, s.to, e);
   s.model.position.y += Math.sin(a * Math.PI) * (2.2 + r * 0.7);
-  if (r >= 5 && s.revealed) s.spin += dt * 2.2; // 传说鱼在空中慢慢转一圈
+  if (r >= 4 && s.revealed) s.spin = Math.sin((s.t - s.reveal) * 1.6) * (r >= 5 ? 0.55 : 0.3); // 好鱼正对着镜头左右摆，让人看清
   s.model.rotation.set(0, camYaw + s.spin, a < 1 ? (1 - a) * -(5 + r * 2) : Math.sin(time * 7) * 0.2 * (s.revealed ? 1 : 0.3));
   // 揭晓：剪影变成鱼，闪一下，出名字，开始称重
   if (!s.revealed && s.t >= s.reveal) {
@@ -1418,8 +1418,8 @@ function updateShow(dt, time) {
   glow.visible = r >= 2 && a > 0.5;
   rays.visible = r >= 4 && s.revealed;
   for (const m of [glow, rays]) { m.position.copy(s.model.position); m.quaternion.copy(camera.quaternion); }
-  glow.scale.setScalar(s.size * (2.2 + r * 0.5) * pulse); glow.material.opacity = Math.min(0.55, 0.25 + r * 0.08) * lit;
-  rays.scale.setScalar(s.size * (3.5 + r) * pulse); rays.rotateZ(time * 0.6); rays.material.opacity = 0.38;
+  glow.scale.setScalar(s.size * (2.2 + r * 0.5) * pulse); glow.material.opacity = (r >= 5 ? 0.42 : Math.min(0.55, 0.25 + r * 0.08)) * lit;
+  rays.scale.setScalar(s.size * (3.5 + r) * pulse); rays.rotateZ(time * 0.6); rays.material.opacity = r >= 5 ? 0.3 : 0.38;
   if (beam.visible) { beam.material.opacity = 0.55 * clamp(1.4 - s.t / (s.end * 0.6), 0, 1); beam.rotation.y = time; }
   $('sfDim').style.opacity = (r >= 5 ? 0.72 : r >= 4 ? 0.4 : 0) * clamp(s.t / 0.4, 0, 1);
   // 揭晓那一下的白闪，按时间淡出
@@ -2073,7 +2073,7 @@ function update(dt, time) {
   camera.position.lerp(camTarget, 1 - Math.exp(-dt * 6));
   tmpV.set(player.position.x, 1.3, player.position.z);
   if (showing) {
-    tmpV.copy(show.model.position); tmpV.y = Math.max(1.4, tmpV.y * 0.8);
+    tmpV.copy(show.model.position); tmpV.y = Math.max(1.4, tmpV.y * 0.8) + (show.r >= 4 ? 0.9 : 0.4);
   } else if (state === S.CHARGE) {
     tmpV.x = lerp(tmpV.x, landMark.position.x, 0.45); tmpV.z = lerp(tmpV.z, landMark.position.z, 0.45); tmpV.y = 0.8;
   } else if (lineOut && state !== S.FLY) {
