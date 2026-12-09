@@ -114,13 +114,6 @@
   #fightTalk.pop { animation: talk .28s ease-out; }
   @keyframes talk { from { transform: scale(.8); opacity: 0; } 60% { transform: scale(1.08); } }
 
-  #marker.tap { animation: mtap .14s ease-out; }
-  @keyframes mtap { from { transform: scaleX(2.4); background: #fff; } }
-  #fight[data-act="surge"] #fightMsg { color: #e8573f; font-size: 15px; }
-  #fight[data-act="slack"] #fightMsg { color: #2f7f8f; font-size: 15px; }
-  #fight[data-act="surge"] { box-shadow: 0 0 0 3px #e8573f, 0 4px 18px rgba(0,0,0,.18); }
-  #fight[data-act="slack"] { box-shadow: 0 0 0 3px #3d8bfd, 0 4px 18px rgba(0,0,0,.18); }
-
   /* 上鱼的演出 */
   #showFx { position: fixed; inset: 0; z-index: 30; display: none; pointer-events: none; }
   #sfDim { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 45%, rgba(10,14,20,0) 18%, rgba(10,14,20,.95) 75%); }

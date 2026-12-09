@@ -891,8 +891,6 @@ stickZone.addEventListener('pointercancel', stickEnd);
 const actEl = $('act');
 actEl.addEventListener('pointerdown', (e) => { e.preventDefault(); actEl.setPointerCapture(e.pointerId); actDown(); });
 actEl.addEventListener('pointerup', actUp);
-// 搏鱼时不一定要点按钮：点屏幕任何地方、点鼠标都算一下（办公室里敲空格太响，可以改点鼠标）
-addEventListener('pointerdown', (e) => { if (state === S.FIGHT && e.target !== actEl && !bossOn) fightTap(); });
 actEl.addEventListener('pointercancel', actUp);
 actEl.addEventListener('keydown', (e) => e.preventDefault()); // 避免空格重复触发按钮点击
 
@@ -941,7 +939,7 @@ const GUIDE = {
   charge: '第 2 步：看水面上的黄圈，圈到了想要的位置就松手',
   wait: '第 3 步：等浮漂猛地沉下去。小抖动是假口，先别动',
   bite: `第 4 步：就是现在！按一下${btnName}`,
-  fight: `第 5 步：连续${isTouch ? '点按钮' : '敲空格'}收线。敲得快线就紧，敲得慢线就松，让黑色指针留在绿色区域，直到蓝条清空`,
+  fight: '第 5 步：按住是收线，松开是放线。让黑色指针留在绿色区域，直到蓝条清空',
 };
 const tut = () => !save.tutorialDone;
 let toastTimer = 0;
@@ -974,8 +972,6 @@ function actDown() {
     else if (stateT > 0.6) reelInQuietly();
   } else if (state === S.BITE) {
     startFight();
-  } else if (state === S.FIGHT) {
-    fightTap();
   } else if (state === S.SHOW) {
     skipShow();
   } else if (state === S.RESULT) {
@@ -1141,8 +1137,7 @@ function endCast() {
 const TALK = {
   start: [[8, ['有了！手感不重，稳着收', '中了！别大意，小鱼也会跑']], [18, ['有分量！竿子弯下去了', '这手感…不是小鱼']], [1e9, ['好沉！竿都弯成弓了', '这是挂底了，还是大货？！']]],
   junk: ['手感怪怪的…不太像鱼', '怎么一点都不挣扎？'],
-  surge: ['它发力了！慢！慢点敲！', '好大的劲！先别收', '还想跑？没门', '这一冲，线都在叫'],
-  slack: ['它回头了！快敲快敲！', '线松了，赶紧收！', '冲着你来了，别让它吐钩！'],
+  surge: ['它发力了！松！松！', '好大的劲！', '还想跑？没门', '这一冲，线都在叫'],
   safe: ['好险！稳住了', '漂亮，拉回来了', '刚才心跳都停了'],
   time: [[10, '拉了十秒还不服，个头小不了'], [20, '二十秒了！这条绝对是大货'], [35, '手都酸了…今天怕是要破纪录'], [50, '稳住！千万别在最后空军']],
   half: ['它慢下来了，再坚持一下', '体力过半，胜利在望'],
@@ -1163,16 +1158,12 @@ function startFight() {
   const r = wait.roll;
   r.bell = wait.bell;
   fight = {
-    roll: r, tension: 0.5, stamina: 0, max: 0,
-    redT: 0, slackT: 0,
-    acc: 0.5 * RATE_FULL * TAP_TAU, // 敲击的“余量”：每敲一下加一点，随时间衰减，换算出当前的敲击速度
-    off: 0, mode: '', modeLeft: 0, warn: 0, warnMode: '', // 鱼的动作：surge 发力 / slack 回头
-    nextSurge: r.surge > 0 ? lerp(5, 2.2, r.surge) * rand(0.5, 1.1) : Infinity,
+    roll: r, tension: 0.5, stamina: r.stamina, max: r.stamina,
+    redT: 0, slackT: 0, warn: 0, surgeLeft: 0,
+    nextSurge: r.surge > 0 ? lerp(5, 1.6, r.surge) * rand(0.5, 1.1) : Infinity,
     from: bobPos.clone(), side: rand(0, 6.28),
     t: 0, talkHold: 0, timeIdx: 0, dangerT: 0, saidHalf: false, saidNear: false,
   };
-  // 连击比长按累手，少见以上的鱼把搏斗缩短两成
-  fight.stamina = fight.max = r.stamina * (r.kind === 'fish' && r.fish.rarity >= 3 ? 0.8 : 1);
   say(fight, r.kind === 'junk' ? TALK.junk : TALK.start.find(([lim]) => r.stamina < lim)[1], 2.4);
   // 收线的终点：靠近角色一侧的塘边
   // （朝浮漂方向留出两三米，鱼不会被拉到脚底下，站在码头上时人也不会乱转）
@@ -1187,47 +1178,28 @@ function startFight() {
   setState(S.FIGHT);
 }
 
-// 连续敲击：敲得快张力高，敲得慢张力低，停手就掉到底。
-// 每秒敲几下能让张力满格；绿区（40%~72%）对应每秒约 2.5 到 4.5 下
-const RATE_FULL = 6.3, TAP_TAU = 0.7;
-function fightTap() {
-  if (!fight) return;
-  fight.acc += 1 + 0.06 * save.gear.reel; // 好轮每一下收得更多，手没那么累
-  vibrate(6);
-  const mk = $('marker');
-  mk.classList.remove('tap'); void mk.offsetWidth; mk.classList.add('tap');
-}
-
 function updateFight(dt) {
   const f = fight;
-  // 鱼的动作：先预警，再发生。发力时张力猛涨，要放慢；回头时线突然松，要加快
-  if (f.modeLeft > 0) {
-    f.modeLeft -= dt;
-    if (f.modeLeft <= 0) f.mode = '';
+  // 冲刺：先有 0.35 秒预警，再爆发
+  if (f.surgeLeft > 0) {
+    f.surgeLeft -= dt;
   } else if (f.warn > 0) {
     f.warn -= dt;
-    if (f.warn <= 0) {
-      f.mode = f.warnMode; f.modeLeft = rand(0.9, 1.6);
-      vibrate(f.mode === 'surge' ? 80 : [30, 30, 30]); ripple(bobPos.x, bobPos.z, 2);
-      if (f.talkHold <= 0.6) say(f, f.mode === 'surge' ? TALK.surge : TALK.slack, 1.4);
-    }
+    if (f.warn <= 0) { f.surgeLeft = rand(0.7, 1.3); vibrate(80); ripple(bobPos.x, bobPos.z, 2); if (f.talkHold <= 0.6) say(f, TALK.surge, 1.4); }
   } else {
     f.nextSurge -= dt;
     if (f.nextSurge <= 0) {
-      f.warn = lerp(0.5, 0.28, f.roll.surge); // 越凶的鱼预警越短
-      f.warnMode = Math.random() < 0.6 ? 'surge' : 'slack';
-      f.nextSurge = lerp(5, 2.2, f.roll.surge) * rand(0.6, 1.4);
+      f.warn = 0.35;
+      f.nextSurge = lerp(5, 1.6, f.roll.surge) * rand(0.6, 1.4);
     }
   }
-  const surging = f.mode === 'surge';
-  f.acc *= Math.exp(-dt / TAP_TAU);
-  f.off = lerp(f.off, surging ? 0.42 : f.mode === 'slack' ? -0.36 : 0, 1 - Math.exp(-dt * 7));
-  const target = clamp(f.acc / TAP_TAU / RATE_FULL + f.roll.pull * 0.8 + f.off, 0, 1);
-  f.tension = lerp(f.tension, target, 1 - Math.exp(-dt * 9)); // 指针平滑地跟着敲击速度走，不会一敲一跳
+  const surging = f.surgeLeft > 0;
+  const vel = (holding ? 0.5 : -0.5) + f.roll.pull + (surging ? 0.5 : 0);
+  f.tension = clamp(f.tension + vel * dt, 0, 1);
 
   let drain;
   if (f.tension > Z_RED) { drain = 1.3; f.redT += dt; } else f.redT = Math.max(0, f.redT - dt * 2);
-  if (f.tension < Z_SLACK) { drain = -0.5; f.slackT += dt * (tut() ? 0.35 : 1); } else f.slackT = Math.max(0, f.slackT - dt * 2);
+  if (f.tension < Z_SLACK) { drain = -0.5; f.slackT += dt; } else f.slackT = Math.max(0, f.slackT - dt * 2);
   if (f.tension >= Z_SLACK && f.tension < gs.greenLo) drain = -0.25;
   else if (f.tension >= gs.greenLo && f.tension <= gs.greenHi) drain = 1;
   else if (f.tension > gs.greenHi && f.tension <= Z_RED) drain = 1.3;
@@ -1260,18 +1232,17 @@ function updateFight(dt) {
   [bx, bz] = clampToWater(f.roll.w, bx, bz, 0.8) || [bobPos.x, bobPos.z];
   bobPos.set(bx, 0.1, bz);
   if (Math.random() < dt * (surging ? 6 : 1.5)) ripple(bx, bz, surging ? 1.6 : 0.9);
+  if (holding && Math.random() < dt * 8) vibrate(8);
 
   // 界面
   $('marker').style.left = f.tension * 100 + '%';
   $('stamina').firstElementChild.style.width = (f.stamina / f.max) * 100 + '%';
-  const act = f.warn > 0 ? f.warnMode : f.mode;
-  $('fight').classList.toggle('shake', !!act || f.tension > Z_RED);
-  $('fight').dataset.act = act;
+  const warn = f.warn > 0 || surging;
+  $('fight').classList.toggle('shake', warn || f.tension > Z_RED);
   let msg = '';
-  if (act === 'surge') msg = '发力了，慢点敲！';
-  else if (act === 'slack') msg = '回头了，快敲！';
-  else if (f.tension > Z_RED) msg = '要断了！慢点';
-  else if (f.tension < Z_SLACK) msg = '太松，快敲！';
+  if (warn) msg = '发力了，松手！';
+  else if (f.tension > Z_RED) msg = '要断了！';
+  else if (f.tension < Z_SLACK) msg = '太松，要脱钩！';
   $('fightMsg').textContent = msg;
 }
 
@@ -1469,23 +1440,21 @@ function finishShow() {
 // 小鱼的演出随时能点掉；好鱼至少看到揭晓
 function skipShow() { if (show && (show.r <= 2 || show.revealed)) finishShow(); }
 
-// 体验台（测试用）：不用等口，直接拉一条指定档位的鱼
-function demoFight(kind) {
+// 体验台（测试用）：直接播放某一档鱼的上鱼演出，不用抛竿和搏鱼，也不计成绩
+function demoShow(kind) {
   if (state !== S.IDLE) return;
   let pt = null;
   for (let d = 6; d <= 26 && !pt; d += 2) {
-    const x = player.position.x + Math.sin(yaw) * d, z = player.position.z + Math.cos(yaw) * d, w = waterAt(x, z);
-    if (w) pt = { x, z, w };
+    const x = player.position.x + Math.sin(yaw) * d, z = player.position.z + Math.cos(yaw) * d;
+    if (waterAt(x, z)) pt = { x, z };
   }
   if (!pt) { toast('先走到水边、面朝水面，再点体验', 2600); return; }
   const r = kind === 'big' ? 2 : Number(kind);
   const roll = makeRoll(pickOne(FISH.filter((f) => f.rarity === r)), kind === 'big' ? 0.95 : rand(0.2, 0.6));
-  roll.w = pt.w; roll.demo = true;
+  roll.demo = true;
   riding = false;
-  bobPos.set(pt.x, 0.1, pt.z); cast.to.copy(bobPos);
-  bobber.visible = true; fishLine.visible = true;
-  wait = { roll, fakes: [], fakeUntil: -1, biteAt: 0, noBiteAt: Infinity, bell: false, starAt: Infinity, starRate: 0 };
-  startFight();
+  bobPos.set(pt.x, 0.1, pt.z);
+  success(roll);
 }
 
 // 空军只从提竿之后算：提竿了却没把鱼拉上来（提早了、断线、脱钩、拉上来的是破烂）。
@@ -1820,7 +1789,7 @@ function renderEnv() {
     <div class="egrid">${[['', '实时'], ['6.4', '清晨'], ['12', '白天'], ['18.5', '傍晚'], ['23', '夜晚']].map(([v, l]) => btn('pvt', v, l, String(env.pvTime ?? '') === v)).join('')}</div>
     <div class="egrid" style="margin-top:6px">${[['', '实时'], ...Object.entries(WEATHER_NAME)].map(([v, l]) => btn('pvw', v, l, (env.pvWeather || '') === v)).join('')}</div>
     <div class="egrid" style="margin-top:6px">${[[0, '今天的钓点'], [1, '明天的'], [2, '后天的']].map(([v, l]) => btn('pvd', v, l, pvDay === v)).join('')}</div>
-    <div class="phead" style="margin-top:12px"><b>体验台</b>　面朝水面站好，点一下直接拉这一档的鱼，不计成绩</div>
+    <div class="phead" style="margin-top:12px"><b>体验台</b>　面朝水面站好，点一下直接播放这一档鱼的上鱼演出，不计成绩</div>
     <div class="egrid">${[[1, '普通'], [2, '常见'], [3, '少见'], [4, '稀有'], [5, '传说'], ['big', '巨物']].map(([v, l]) => `<button data-demo="${v}">${l}</button>`).join('')}</div>
     <button id="envClose">关闭</button>`;
 }
@@ -1835,7 +1804,7 @@ $('envPanel').addEventListener('click', (e) => {
   if (!b) { if (e.target.id === 'envPanel') toggleEnv(); return; }
   if (b.id === 'envClose') { toggleEnv(); return; }
   const d = b.dataset;
-  if (d.demo !== undefined) { toggleEnv(); demoFight(d.demo); return; }
+  if (d.demo !== undefined) { toggleEnv(); demoShow(d.demo); return; }
   if (d.prov !== undefined) {
     env.province = save.province = d.prov; save.provinceSet = true; persist();
     env.live = false; loadWeather();
@@ -1994,8 +1963,8 @@ function update(dt, time) {
       wantRod = 0.75 - fight.tension * 0.6;
       // 角色始终面向鱼
       yaw = angLerp(yaw, Math.atan2(bobPos.x - player.position.x, bobPos.z - player.position.z), 1 - Math.exp(-dt * 6));
-      setHint(tut() ? GUIDE.fight : isTouch ? '连续点按收线：点得快线紧，点得慢线松，让指针待在绿区' : '连续敲空格或点鼠标收线：敲得快线紧，敲得慢线松');
-      actEl.textContent = '连点';
+      setHint(tut() ? GUIDE.fight : isTouch ? '按住收线，松开放线，让指针待在绿区' : '按住空格收线，松开放线，让指针待在绿区');
+      actEl.textContent = '收线';
     }
   } else if (state === S.SHOW) {
     setHint('');
@@ -2139,4 +2108,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get show() { return show; }, demoFight, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, get stateT() { return stateT; }, set waitScale(v) { waitScale = v; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get show() { return show; }, demoShow, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, get stateT() { return stateT; }, set waitScale(v) { waitScale = v; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
