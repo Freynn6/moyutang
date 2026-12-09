@@ -4,8 +4,6 @@
 
 一个在浏览器里直接玩的 3D 钓鱼游戏，给上班想偷闲几分钟的钓鱼佬。手机和电脑都能打开，操作只有走动加一个主按钮。
 
-**在线试玩：<https://freynn6.github.io/moyutang/>**（手机和电脑都能直接打开）
-
 **目前是原型阶段**：单机部分能完整玩，但没有服务器，所以没有账号，排行榜里除了你自己都是模拟数据，进度只存在你自己的浏览器里。
 
 ## 怎么跑起来
@@ -74,6 +72,6 @@ fishing-prototype/
 - 游戏里的长江是虚构场景。现实中长江干流正在实行十年禁渔，中华鲟、长江鲟、鲥鱼、胭脂鱼、圆口铜鱼是国家保护动物。游戏里钓到这些鱼会自动放流。请勿在现实中的禁渔水域垂钓。
 - 天气数据来自 [Open-Meteo](https://open-meteo.com/)，由浏览器直接请求，取不到时按晴天处理。
 
-## 许可证
+## 版权
 
-代码以 [MIT 许可证](LICENSE) 开源。`fishing-prototype/lib/three.module.min.js` 是 [Three.js](https://threejs.org/)，同样是 MIT 许可证，版权归其作者所有。
+本项目未开源，保留所有权利。`fishing-prototype/lib/three.module.min.js` 是 [Three.js](https://threejs.org/)，采用 MIT 许可证，版权归其作者所有。
