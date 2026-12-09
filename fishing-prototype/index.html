@@ -203,6 +203,12 @@
   .rtable tr.own td { background: #fff7dc; font-weight: 600; }
   .rh { margin: 14px 0 4px; font-size: 16px; font-weight: 800; } .rh:first-child { margin-top: 0; }
   .rh span { font-size: 12px; font-weight: 400; color: #5b6a6f; margin-left: 8px; }
+  #sndBtn {
+    position: fixed; top: calc(222px + var(--safe-t)); right: 10px; width: 132px; padding: 6px 0;
+    border: 0; border-radius: 10px; background: rgba(251,248,240,.7); color: #5b6a6f;
+    font-size: 12px; font-weight: 600; font-family: inherit; cursor: pointer; touch-action: none;
+  }
+  #sndBtn.on { background: #2f7f8f; color: #fff; }
   /* 排行榜 */
   #rank { position: fixed; inset: 0; z-index: 42; display: none; align-items: center; justify-content: center; background: rgba(29,42,38,.55); padding: 12px; }
   #rank .pbox { width: min(96vw, 480px); height: min(90vh, 720px); display: flex; flex-direction: column; background: var(--paper); border-radius: 18px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.3); user-select: none; }
@@ -365,7 +371,8 @@
 <button id="act2">上船</button>
 <button id="bagBtn">背包 0/30</button>
 <button id="rankBtn">排行榜</button>
-<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 / 挂铃铛 · B 背包 · L 排行榜 · M 地图 · Esc 老板键</div>
+<button id="sndBtn">声音 关</button>
+<div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 / 挂铃铛 · B 背包 · L 排行榜 · M 地图 · V 声音 · Esc 老板键</div>
 
 <div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
 

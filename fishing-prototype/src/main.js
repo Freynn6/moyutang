@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FISH, RARITY, rollCatch, makeRoll, catchTable, shiftDay, ROAST, FAIL_TITLE } from './fish.js';
 import { makeFishModel, setSilhouette } from './fishmodel.js';
+import { sfx, setSound, soundOn } from './sound.js';
 import { CREEL_MAX, priceOf, pointsOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
 import { initRank, weekId } from './rank.js';
@@ -38,7 +39,7 @@ function srand() {
 const SAVE_KEY = 'moyutang_proto_v1';
 const save = Object.assign(
   { caught: 0, skunk: 0, streak: 0, maxStreak: 0, records: {}, junk: {}, best: null, tutorialDone: false, spots: {}, fog: '', coins: 0, earned: 0, creel: [], counts: {}, gear: { rod: 0, line: 0, reel: 0, bait: 0 }, province: '湖北', provinceSet: false,
-    nickname: '钓鱼佬' + Math.floor(1000 + Math.random() * 9000), avatarColor: Math.floor(Math.random() * 8), avatarImg: '', week: null, points: 0 },
+    nickname: '钓鱼佬' + Math.floor(1000 + Math.random() * 9000), avatarColor: Math.floor(Math.random() * 8), avatarImg: '', week: null, points: 0, sound: false },
   JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'),
 );
 function persist() {
@@ -812,7 +813,7 @@ function applyGear() {
 }
 applyGear();
 const shopNear = () => (aboard ? null : SHOPS.find((sh) => Math.hypot(player.position.x - sh.x, player.position.z - sh.z) < sh.r)) || null;
-const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast });
+const panel = initPanel({ save, persist, refreshHud, shopNear, onGearChange: applyGear, toast: (t, ms) => { toast(t, ms); sfx.coin(); } });
 // 一个钓点范围内真实的落点深度：在圆里均匀取点，只留确实落在这个钓点水面上的
 function spotDepths(spotId) {
   const sp = SPOTS.find((x) => x.id === spotId), out = [];
@@ -830,6 +831,17 @@ const rank = initRank({
   envText: () => `${BAND_NAME[env.band]} · ${WEATHER_NAME[env.cur]}`,
 });
 $('rankBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (canBrowse()) rank.toggle(); });
+// 声音开关：默认关。浏览器规定要有一次点击或按键之后才能出声
+function refreshSound() { $('sndBtn').textContent = save.sound ? '声音 开' : '声音 关'; $('sndBtn').classList.toggle('on', save.sound); }
+function toggleSound() {
+  save.sound = !save.sound; persist();
+  setSound(save.sound); refreshSound();
+  if (save.sound) sfx.discover();
+}
+$('sndBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleSound(); });
+const wakeSound = () => { if (save.sound && !soundOn()) setSound(true); };
+addEventListener('pointerdown', wakeSound); addEventListener('keydown', wakeSound);
+refreshSound();
 $('bagBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); if (canBrowse()) panel.toggle(); });
 
 // ───────────────────────── 输入 ─────────────────────────
@@ -849,6 +861,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyE' && !e.repeat) { act2Action(); return; }
   if (e.code === 'KeyM' && !e.repeat) { toggleBigMap(); return; }
+  if (e.code === 'KeyV' && !e.repeat) { toggleSound(); return; }
   if (e.code === 'KeyB' && !e.repeat) { if (canBrowse()) panel.open(); return; }
   if (e.code === 'KeyL' && !e.repeat) { if (canBrowse()) rank.open(); return; }
   keys[e.code] = true;
@@ -955,6 +968,7 @@ function discover(id) {
   persist(); refreshHud();
   toast(`发现钓点：${SPOTS.find((sp) => sp.id === id).name}　这里有别处钓不到的鱼`, 3600);
   vibrate([40, 40, 90]);
+  sfx.discover();
 }
 const BASE_TITLE = document.title;
 function setTitle(t) { if (!bossOn) document.title = t; }
@@ -1046,6 +1060,7 @@ function doCast() {
   rodTip.getWorldPosition(cast.from);
   cast.to.set(player.position.x + Math.sin(yaw) * dist, 0.1, player.position.z + Math.cos(yaw) * dist);
   cast.dur = 0.55 + power * 0.65;
+  sfx.cast(power);
   bobber.visible = true; fishLine.visible = true;
   setState(S.FLY);
 }
@@ -1053,7 +1068,8 @@ function doCast() {
 function onLand() {
   bobPos.copy(cast.to);
   const w = waterAt(cast.to.x, cast.to.z);
-  if (!w) { fail('shore'); return; }
+  if (!w) { sfx.thud(); fail('shore'); return; }
+  sfx.plop();
   ripple(bobPos.x, bobPos.z, 1.3);
   vibrate(15);
   if (w.spot) discover(w.spot);
@@ -1174,6 +1190,7 @@ function startFight() {
   $('fight').style.display = 'block';
   setTitle(BASE_TITLE);
   vibrate([30, 40, 30]);
+  sfx.hook();
   ripple(bobPos.x, bobPos.z, 1.8);
   setState(S.FIGHT);
 }
@@ -1185,7 +1202,7 @@ function updateFight(dt) {
     f.surgeLeft -= dt;
   } else if (f.warn > 0) {
     f.warn -= dt;
-    if (f.warn <= 0) { f.surgeLeft = rand(0.7, 1.3); vibrate(80); ripple(bobPos.x, bobPos.z, 2); if (f.talkHold <= 0.6) say(f, TALK.surge, 1.4); }
+    if (f.warn <= 0) { f.surgeLeft = rand(0.7, 1.3); vibrate(80); sfx.surge(); ripple(bobPos.x, bobPos.z, 2); if (f.talkHold <= 0.6) say(f, TALK.surge, 1.4); }
   } else {
     f.nextSurge -= dt;
     if (f.nextSurge <= 0) {
@@ -1233,6 +1250,9 @@ function updateFight(dt) {
   bobPos.set(bx, 0.1, bz);
   if (Math.random() < dt * (surging ? 6 : 1.5)) ripple(bx, bz, surging ? 1.6 : 0.9);
   if (holding && Math.random() < dt * 8) vibrate(8);
+  // 收线时的咔哒声，张力越高响得越密
+  f.reelT = (f.reelT || 0) - dt;
+  if (holding && f.reelT <= 0) { sfx.reel(); f.reelT = lerp(0.14, 0.05, f.tension); }
 
   // 界面
   $('marker').style.left = f.tension * 100 + '%';
@@ -1378,6 +1398,7 @@ function startShow(roll, from, stamps, pts, cardHtml) {
   $('sfTag').style.background = color; $('sfTag').style.display = 'none';
   $('sfBig').style.display = 'none';
   vibrate(r >= 3 ? [40, 30, 40] : 30);
+  sfx.splash(r);
   setState(S.SHOW);
 }
 
@@ -1399,9 +1420,12 @@ function updateShow(dt, time) {
     if (r >= 5) $('sfBig').style.display = 'block';
     if (r >= 4) burst(s.to, 4 + r, r >= 5 ? '#ffd23f' : RARITY[r].color);
     vibrate(VIBE[r]);
+    sfx.reveal(r);
   }
   if (s.revealed) {
     const k = clamp((s.t - s.reveal) / Math.max(0.01, SHOW_ROLL[r]), 0, 1);
+    s.tickT = (s.tickT || 0) - dt;
+    if (k < 1 && s.tickT <= 0) { sfx.kgTick(k); s.tickT = 0.055; }
     $('sfKg').textContent = `${jin(s.roll.kg * (1 - Math.pow(1 - k, 3)))}${k >= 1 ? `　+${s.pts} 积分` : ''}`;
     // 称完重，一个一个盖章
     const due = Math.floor((s.t - s.reveal - SHOW_ROLL[r]) / 0.22) + 1;
@@ -1410,7 +1434,7 @@ function updateShow(dt, time) {
       const el = document.createElement('span');
       el.textContent = text; el.style.background = color;
       $('sfStamps').appendChild(el);
-      vibrate(25);
+      vibrate(25); sfx.stamp();
     }
   }
   // 光：揭晓前是一团暗光，揭晓后亮起来；稀有以上加旋转的光芒
@@ -1473,6 +1497,7 @@ function fail(type, junkItem) {
   if (junkItem) save.junk[junkItem.id] = (save.junk[junkItem.id] || 0) + 1;
   persist(); refreshHud();
   vibrate(type === 'snap' ? [120, 40, 120] : 60);
+  if (type === 'snap') sfx.snap(); else if (type !== 'shore') sfx.fail();
   const junkHtml = junkItem ? `<div class="junk">钓上来一只<b>${junkItem.name}</b>。${junkItem.desc}</div>` : '';
   showCard(true, `
     <span class="tag" style="background:#1d2a26">${FAIL_TITLE[type]}</span>
@@ -1813,6 +1838,7 @@ $('envPanel').addEventListener('click', (e) => {
   else if (d.pvd !== undefined) { pvDay = Number(d.pvd); shiftDay(pvDay); }
   renderEnv();
 });
+if (!save.sound) setTimeout(() => { if (state === S.IDLE && save.tutorialDone) toast('声音默认是关的，点右上角的“声音”可以打开', 3600); }, 11000);
 if (!save.provinceSet) setTimeout(() => { if (state === S.IDLE && save.tutorialDone) toast('点左上角的天气，可以选你的省份', 3200); }, 5000);
 
 // ───────────────────────── 每帧更新 ─────────────────────────
@@ -1928,7 +1954,7 @@ function update(dt, time) {
     for (const ft of wait.fakes) {
       if (stateT >= ft && stateT < ft + 0.55) {
         nib = Math.sin(((stateT - ft) / 0.55) * Math.PI * 3);
-        if (wait.fakeUntil < ft + 0.55) { wait.fakeUntil = ft + 0.7; ripple(bobPos.x, bobPos.z, 0.6); vibrate(10); }
+        if (wait.fakeUntil < ft + 0.55) { wait.fakeUntil = ft + 0.7; ripple(bobPos.x, bobPos.z, 0.6); vibrate(10); if (!wait.bell) sfx.nibble(); }
       }
     }
     bobPos.y = 0.1 + Math.sin(time * 2.2) * 0.025 - Math.max(0, nib) * 0.09;
@@ -1945,6 +1971,7 @@ function update(dt, time) {
       vibrate([60, 30, 60]);
       actEl.classList.add('pulse');
       setTitle(wait.bell ? '● 铃响了！' : '● 上钩了！');
+      if (wait.bell) sfx.bell(); else sfx.bite();
       if (wait.bell) { panel.close(); rank.close(); if (bigOn) toggleBigMap(); if (envOpen) toggleEnv(); vibrate([200, 100, 200]); } // 铃响了：把开着的面板都收起来
     } else if (stateT >= wait.noBiteAt) {
       fail('nobite');
