@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { FISH, RARITY, rollCatch, catchTable, shiftDay, ROAST, FAIL_TITLE } from './fish.js';
+import { FISH, RARITY, rollCatch, makeRoll, catchTable, shiftDay, ROAST, FAIL_TITLE } from './fish.js';
+import { makeFishModel, setSilhouette } from './fishmodel.js';
 import { CREEL_MAX, priceOf, pointsOf, gearStats } from './economy.js';
 import { initPanel } from './panel.js';
 import { initRank, weekId } from './rank.js';
@@ -18,7 +19,7 @@ const Z_SLACK = 0.12; // 低于此值：太松，会脱钩
 const Z_RED = 0.88; // 高于此值：要断线
 const UNHOOK_TIME = 1.2;
 
-const S = { IDLE: 0, CHARGE: 1, FLY: 2, WAIT: 3, BITE: 4, FIGHT: 5, RESULT: 6 };
+const S = { IDLE: 0, CHARGE: 1, FLY: 2, WAIT: 3, BITE: 4, FIGHT: 5, RESULT: 6, SHOW: 7 }; // SHOW = 上鱼的演出
 
 const $ = (id) => document.getElementById(id);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -890,6 +891,8 @@ stickZone.addEventListener('pointercancel', stickEnd);
 const actEl = $('act');
 actEl.addEventListener('pointerdown', (e) => { e.preventDefault(); actEl.setPointerCapture(e.pointerId); actDown(); });
 actEl.addEventListener('pointerup', actUp);
+// 搏鱼时不一定要点按钮：点屏幕任何地方、点鼠标都算一下（办公室里敲空格太响，可以改点鼠标）
+addEventListener('pointerdown', (e) => { if (state === S.FIGHT && e.target !== actEl && !bossOn) fightTap(); });
 actEl.addEventListener('pointercancel', actUp);
 actEl.addEventListener('keydown', (e) => e.preventDefault()); // 避免空格重复触发按钮点击
 
@@ -938,7 +941,7 @@ const GUIDE = {
   charge: '第 2 步：看水面上的黄圈，圈到了想要的位置就松手',
   wait: '第 3 步：等浮漂猛地沉下去。小抖动是假口，先别动',
   bite: `第 4 步：就是现在！按一下${btnName}`,
-  fight: '第 5 步：按住是收线，松开是放线。让黑色指针留在绿色区域，直到蓝条清空',
+  fight: `第 5 步：连续${isTouch ? '点按钮' : '敲空格'}收线。敲得快线就紧，敲得慢线就松，让黑色指针留在绿色区域，直到蓝条清空`,
 };
 const tut = () => !save.tutorialDone;
 let toastTimer = 0;
@@ -971,6 +974,10 @@ function actDown() {
     else if (stateT > 0.6) reelInQuietly();
   } else if (state === S.BITE) {
     startFight();
+  } else if (state === S.FIGHT) {
+    fightTap();
+  } else if (state === S.SHOW) {
+    skipShow();
   } else if (state === S.RESULT) {
     closeResult();
   }
@@ -1134,7 +1141,8 @@ function endCast() {
 const TALK = {
   start: [[8, ['有了！手感不重，稳着收', '中了！别大意，小鱼也会跑']], [18, ['有分量！竿子弯下去了', '这手感…不是小鱼']], [1e9, ['好沉！竿都弯成弓了', '这是挂底了，还是大货？！']]],
   junk: ['手感怪怪的…不太像鱼', '怎么一点都不挣扎？'],
-  surge: ['它发力了！松！松！', '好大的劲！', '还想跑？没门', '这一冲，线都在叫'],
+  surge: ['它发力了！慢！慢点敲！', '好大的劲！先别收', '还想跑？没门', '这一冲，线都在叫'],
+  slack: ['它回头了！快敲快敲！', '线松了，赶紧收！', '冲着你来了，别让它吐钩！'],
   safe: ['好险！稳住了', '漂亮，拉回来了', '刚才心跳都停了'],
   time: [[10, '拉了十秒还不服，个头小不了'], [20, '二十秒了！这条绝对是大货'], [35, '手都酸了…今天怕是要破纪录'], [50, '稳住！千万别在最后空军']],
   half: ['它慢下来了，再坚持一下', '体力过半，胜利在望'],
@@ -1155,12 +1163,16 @@ function startFight() {
   const r = wait.roll;
   r.bell = wait.bell;
   fight = {
-    roll: r, tension: 0.5, stamina: r.stamina, max: r.stamina,
-    redT: 0, slackT: 0, warn: 0, surgeLeft: 0,
-    nextSurge: r.surge > 0 ? lerp(5, 1.6, r.surge) * rand(0.5, 1.1) : Infinity,
+    roll: r, tension: 0.5, stamina: 0, max: 0,
+    redT: 0, slackT: 0,
+    acc: 0.5 * RATE_FULL * TAP_TAU, // 敲击的“余量”：每敲一下加一点，随时间衰减，换算出当前的敲击速度
+    off: 0, mode: '', modeLeft: 0, warn: 0, warnMode: '', // 鱼的动作：surge 发力 / slack 回头
+    nextSurge: r.surge > 0 ? lerp(5, 2.2, r.surge) * rand(0.5, 1.1) : Infinity,
     from: bobPos.clone(), side: rand(0, 6.28),
     t: 0, talkHold: 0, timeIdx: 0, dangerT: 0, saidHalf: false, saidNear: false,
   };
+  // 连击比长按累手，少见以上的鱼把搏斗缩短两成
+  fight.stamina = fight.max = r.stamina * (r.kind === 'fish' && r.fish.rarity >= 3 ? 0.8 : 1);
   say(fight, r.kind === 'junk' ? TALK.junk : TALK.start.find(([lim]) => r.stamina < lim)[1], 2.4);
   // 收线的终点：靠近角色一侧的塘边
   // （朝浮漂方向留出两三米，鱼不会被拉到脚底下，站在码头上时人也不会乱转）
@@ -1175,28 +1187,47 @@ function startFight() {
   setState(S.FIGHT);
 }
 
+// 连续敲击：敲得快张力高，敲得慢张力低，停手就掉到底。
+// 每秒敲几下能让张力满格；绿区（40%~72%）对应每秒约 2.5 到 4.5 下
+const RATE_FULL = 6.3, TAP_TAU = 0.7;
+function fightTap() {
+  if (!fight) return;
+  fight.acc += 1 + 0.06 * save.gear.reel; // 好轮每一下收得更多，手没那么累
+  vibrate(6);
+  const mk = $('marker');
+  mk.classList.remove('tap'); void mk.offsetWidth; mk.classList.add('tap');
+}
+
 function updateFight(dt) {
   const f = fight;
-  // 冲刺：先有 0.35 秒预警，再爆发
-  if (f.surgeLeft > 0) {
-    f.surgeLeft -= dt;
+  // 鱼的动作：先预警，再发生。发力时张力猛涨，要放慢；回头时线突然松，要加快
+  if (f.modeLeft > 0) {
+    f.modeLeft -= dt;
+    if (f.modeLeft <= 0) f.mode = '';
   } else if (f.warn > 0) {
     f.warn -= dt;
-    if (f.warn <= 0) { f.surgeLeft = rand(0.7, 1.3); vibrate(80); ripple(bobPos.x, bobPos.z, 2); if (f.talkHold <= 0.6) say(f, TALK.surge, 1.4); }
+    if (f.warn <= 0) {
+      f.mode = f.warnMode; f.modeLeft = rand(0.9, 1.6);
+      vibrate(f.mode === 'surge' ? 80 : [30, 30, 30]); ripple(bobPos.x, bobPos.z, 2);
+      if (f.talkHold <= 0.6) say(f, f.mode === 'surge' ? TALK.surge : TALK.slack, 1.4);
+    }
   } else {
     f.nextSurge -= dt;
     if (f.nextSurge <= 0) {
-      f.warn = 0.35;
-      f.nextSurge = lerp(5, 1.6, f.roll.surge) * rand(0.6, 1.4);
+      f.warn = lerp(0.5, 0.28, f.roll.surge); // 越凶的鱼预警越短
+      f.warnMode = Math.random() < 0.6 ? 'surge' : 'slack';
+      f.nextSurge = lerp(5, 2.2, f.roll.surge) * rand(0.6, 1.4);
     }
   }
-  const surging = f.surgeLeft > 0;
-  const vel = (holding ? 0.5 : -0.5) + f.roll.pull + (surging ? 0.5 : 0);
-  f.tension = clamp(f.tension + vel * dt, 0, 1);
+  const surging = f.mode === 'surge';
+  f.acc *= Math.exp(-dt / TAP_TAU);
+  f.off = lerp(f.off, surging ? 0.42 : f.mode === 'slack' ? -0.36 : 0, 1 - Math.exp(-dt * 7));
+  const target = clamp(f.acc / TAP_TAU / RATE_FULL + f.roll.pull * 0.8 + f.off, 0, 1);
+  f.tension = lerp(f.tension, target, 1 - Math.exp(-dt * 9)); // 指针平滑地跟着敲击速度走，不会一敲一跳
 
   let drain;
   if (f.tension > Z_RED) { drain = 1.3; f.redT += dt; } else f.redT = Math.max(0, f.redT - dt * 2);
-  if (f.tension < Z_SLACK) { drain = -0.5; f.slackT += dt; } else f.slackT = Math.max(0, f.slackT - dt * 2);
+  if (f.tension < Z_SLACK) { drain = -0.5; f.slackT += dt * (tut() ? 0.35 : 1); } else f.slackT = Math.max(0, f.slackT - dt * 2);
   if (f.tension >= Z_SLACK && f.tension < gs.greenLo) drain = -0.25;
   else if (f.tension >= gs.greenLo && f.tension <= gs.greenHi) drain = 1;
   else if (f.tension > gs.greenHi && f.tension <= Z_RED) drain = 1.3;
@@ -1229,25 +1260,29 @@ function updateFight(dt) {
   [bx, bz] = clampToWater(f.roll.w, bx, bz, 0.8) || [bobPos.x, bobPos.z];
   bobPos.set(bx, 0.1, bz);
   if (Math.random() < dt * (surging ? 6 : 1.5)) ripple(bx, bz, surging ? 1.6 : 0.9);
-  if (holding && Math.random() < dt * 8) vibrate(8);
 
   // 界面
   $('marker').style.left = f.tension * 100 + '%';
   $('stamina').firstElementChild.style.width = (f.stamina / f.max) * 100 + '%';
-  const warn = f.warn > 0 || surging;
-  $('fight').classList.toggle('shake', warn || f.tension > Z_RED);
+  const act = f.warn > 0 ? f.warnMode : f.mode;
+  $('fight').classList.toggle('shake', !!act || f.tension > Z_RED);
+  $('fight').dataset.act = act;
   let msg = '';
-  if (warn) msg = '发力了，松手！';
-  else if (f.tension > Z_RED) msg = '要断了！';
-  else if (f.tension < Z_SLACK) msg = '太松，要脱钩！';
+  if (act === 'surge') msg = '发力了，慢点敲！';
+  else if (act === 'slack') msg = '回头了，快敲！';
+  else if (f.tension > Z_RED) msg = '要断了！慢点';
+  else if (f.tension < Z_SLACK) msg = '太松，快敲！';
   $('fightMsg').textContent = msg;
 }
 
 function success(roll) {
   const f = roll.fish;
+  const snapshot = roll.demo ? JSON.stringify(save) : null; // 体验台拉的鱼不计成绩
+  combo++;
   save.caught++; save.streak = 0; save.tutorialDone = true;
   const old = save.records[f.id] || 0;
   const isRecord = roll.kg > old;
+  const firstTime = !old, nth = FISH.filter((x) => save.records[x.id]).length + (firstTime ? 1 : 0);
   if (isRecord) save.records[f.id] = roll.kg;
   if (!save.best || roll.kg > save.best.kg) save.best = { name: f.name, kg: roll.kg };
   save.counts[f.id] = (save.counts[f.id] || 0) + 1;
@@ -1271,17 +1306,186 @@ function success(roll) {
     ['稀有！今天这班没白上', '出货了！同事都得来看一眼'],
     ['传说！！快截图，不然没人信', '这一竿，够吹一年']];
   const cheer = roll.size01 > 0.75 && f.rarity < 4 ? `好大一条！这个头在${f.name}里算巨物了` : pickOne(CHEER[f.rarity]);
-  showCard(false, `
+  const cardHtml = `
     <span class="tag" style="background:${rar.color}">${rar.name}</span>
     <div>${fishSvg(rar.color, 0.55 + roll.size01 * 0.45)}</div>
     <h2>${f.name}</h2>
     <div class="big">${jin(roll.kg)} · ${roll.cm.toFixed(0)} cm</div>
     <div class="pts">+${pts} 积分${roll.bell ? '<small>　挂铃铛八折</small>' : ''}</div>
-    <div class="sub">${cheer}</div>
-    ${f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : `<div class="sub">${keep}</div>`}
+    <div class="sub">${roll.demo ? '体验台的鱼，不计成绩' : cheer}</div>
+    ${roll.demo ? '' : f.protect ? '<div class="sub">国家保护鱼类 · 拍照留念后已放流</div>' : `<div class="sub">${keep}</div>`}
     ${isRecord ? `<div class="rec">${old ? '刷新个人纪录！' : '首次钓到！'}</div>` : `<div class="sub">个人纪录 ${jin(old)}</div>`}
-    <button id="cardBtn">再来一竿</button>`);
+    <button id="cardBtn">再来一竿</button>`;
+  // 演出里要盖的章
+  const stamps = [];
+  if (roll.size01 > 0.75) stamps.push(['巨物！', '#e8573f']);
+  if (firstTime) stamps.push([`新鱼种 · 图鉴 ${nth}/${FISH.length}`, '#2f7f8f']);
+  else if (isRecord) stamps.push([`新纪录！${jin(old)} → ${jin(roll.kg)}`, '#b7791f']);
+  if (f.spots) stamps.push(['今日限定', '#a56bff']);
+  if (combo >= 3) stamps.push([`${combo} 连竿！`, '#3fae78']);
+  if (f.protect) stamps.push(['保护鱼类 · 拍照放流', '#5b6a6f']);
+  if (snapshot) { for (const k of Object.keys(save)) delete save[k]; Object.assign(save, JSON.parse(snapshot)); persist(); refreshHud(); combo--; }
+  const from = bobPos.clone();
   endCast();
+  startShow(roll, from, stamps, pts, cardHtml);
+}
+
+// ───────────────────────── 上鱼的演出 ─────────────────────────
+// 体力条清空到结算卡片之间的那一段：鱼跃出水面 → 剪影 → 揭晓 → 称重 → 盖章。稀有度越高越隆重。
+let show = null, combo = 0;
+const SHOW_LEAP = [0.45, 0.45, 0.55, 0.75, 1.0, 1.5]; // 出水飞到手里要多久（秒），按稀有度
+const SHOW_HOLD = [0, 0.05, 0.1, 0.3, 0.5, 0.9]; // 落到手里后，剪影再憋多久才揭晓
+const SHOW_ROLL = [0, 0.25, 0.4, 0.7, 1.0, 1.6]; // 称重数字滚多久
+const SHOW_TAIL = [0, 0.35, 0.5, 0.8, 1.2, 1.8]; // 全部出完后再停多久
+const VIBE = [null, 30, [30, 40, 60], [40, 40, 40, 40, 100], [60, 40, 60, 40, 60, 40, 200], [100, 50, 100, 50, 100, 50, 100, 50, 400]];
+
+// 光晕、光芒、光柱、水花
+function glowTexture(rays) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  if (rays) {
+    x.translate(128, 128);
+    for (let i = 0; i < 14; i++) {
+      x.rotate((Math.PI * 2) / 14);
+      const g = x.createLinearGradient(0, 0, 0, -128);
+      g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.beginPath(); x.moveTo(-7, 0); x.lineTo(0, -128); x.lineTo(7, 0); x.fill();
+    }
+  } else {
+    const g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  }
+  return new THREE.CanvasTexture(c);
+}
+const fxMat = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fxMat(glowTexture(false)));
+const rays = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fxMat(glowTexture(true)));
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.5, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }));
+glow.visible = rays.visible = beam.visible = false;
+glow.renderOrder = rays.renderOrder = 6;
+scene.add(glow, rays, beam);
+const SPRAY_N = 90, sprayPos = new Float32Array(SPRAY_N * 3), sprayVel = new Float32Array(SPRAY_N * 3);
+const sprayGeo = new THREE.BufferGeometry();
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+const spray = new THREE.Points(sprayGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.16, transparent: true, opacity: 0.95, depthWrite: false, fog: false }));
+spray.frustumCulled = false; spray.visible = false;
+scene.add(spray);
+let sprayT = 9;
+function burst(at, power, color) {
+  for (let i = 0; i < SPRAY_N; i++) {
+    const a = Math.random() * 6.28, sp = rand(0.4, 1) * power;
+    sprayPos[i * 3] = at.x; sprayPos[i * 3 + 1] = at.y + 0.1; sprayPos[i * 3 + 2] = at.z;
+    sprayVel[i * 3] = Math.cos(a) * sp * 0.55; sprayVel[i * 3 + 1] = rand(0.6, 1.4) * power; sprayVel[i * 3 + 2] = Math.sin(a) * sp * 0.55;
+  }
+  spray.material.color.set(color); spray.visible = true; sprayT = 0;
+}
+
+function startShow(roll, from, stamps, pts, cardHtml) {
+  const f = roll.fish, r = f.rarity;
+  const model = makeFishModel(f);
+  const size = clamp(roll.cm / 100, 0.22, 2.4) * 1.9 + 0.25; // 比真实尺寸夸大一些，不然小鱼看不见
+  model.scale.setScalar(size);
+  if (r >= 3) setSilhouette(model, true); // 少见以上先给剪影
+  scene.add(model);
+  const to = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.7, 2.0 + (r >= 4 ? 0.5 : 0) + size * 0.2, player.position.z + Math.cos(yaw) * 1.7);
+  show = {
+    roll, r, model, size, from, to, stamps, pts, cardHtml, t: 0,
+    reveal: r >= 3 ? SHOW_LEAP[r] + SHOW_HOLD[r] : SHOW_LEAP[r] * 0.55, revealed: false, stampN: 0,
+    end: SHOW_LEAP[r] + SHOW_HOLD[r] + SHOW_ROLL[r] + stamps.length * 0.22 + SHOW_TAIL[r],
+    shake: clamp(0.06 + roll.kg / 60, 0.06, 0.5), spin: 0,
+  };
+  const color = RARITY[r].color;
+  glow.material.color.set(color); rays.material.color.set(color);
+  beam.position.set(from.x, 20, from.z); beam.visible = r >= 5;
+  burst(from, 3 + r * 1.3, '#ffffff');
+  for (let i = 0; i < 2 + r; i++) ripple(from.x + rand(-0.6, 0.6), from.z + rand(-0.6, 0.6), 1.2 + i * 0.5);
+  $('showFx').style.display = 'block';
+  $('showFx').dataset.r = r;
+  $('sfDim').style.opacity = 0; $('sfFlash').style.opacity = 0;
+  $('sfTag').textContent = ''; $('sfName').textContent = ''; $('sfKg').textContent = ''; $('sfStamps').innerHTML = '';
+  $('sfTag').style.background = color; $('sfTag').style.display = 'none';
+  $('sfBig').style.display = 'none';
+  vibrate(r >= 3 ? [40, 30, 40] : 30);
+  setState(S.SHOW);
+}
+
+function updateShow(dt, time) {
+  const s = show, r = s.r;
+  s.t += dt;
+  // 出水：一条抛物线飞到角色面前，边飞边翻
+  const a = clamp(s.t / SHOW_LEAP[r], 0, 1), e = 1 - Math.pow(1 - a, 2.4);
+  s.model.position.lerpVectors(s.from, s.to, e);
+  s.model.position.y += Math.sin(a * Math.PI) * (2.2 + r * 0.7);
+  if (r >= 5 && s.revealed) s.spin += dt * 2.2; // 传说鱼在空中慢慢转一圈
+  s.model.rotation.set(0, camYaw + s.spin, a < 1 ? (1 - a) * -(5 + r * 2) : Math.sin(time * 7) * 0.2 * (s.revealed ? 1 : 0.3));
+  // 揭晓：剪影变成鱼，闪一下，出名字，开始称重
+  if (!s.revealed && s.t >= s.reveal) {
+    s.revealed = true;
+    setSilhouette(s.model, false);
+    $('sfTag').textContent = RARITY[r].name; $('sfTag').style.display = 'inline-block';
+    const name = $('sfName'); name.textContent = s.roll.fish.name; name.classList.remove('pop'); void name.offsetWidth; name.classList.add('pop');
+    if (r >= 5) $('sfBig').style.display = 'block';
+    if (r >= 4) burst(s.to, 4 + r, r >= 5 ? '#ffd23f' : RARITY[r].color);
+    vibrate(VIBE[r]);
+  }
+  if (s.revealed) {
+    const k = clamp((s.t - s.reveal) / Math.max(0.01, SHOW_ROLL[r]), 0, 1);
+    $('sfKg').textContent = `${jin(s.roll.kg * (1 - Math.pow(1 - k, 3)))}${k >= 1 ? `　+${s.pts} 积分` : ''}`;
+    // 称完重，一个一个盖章
+    const due = Math.floor((s.t - s.reveal - SHOW_ROLL[r]) / 0.22) + 1;
+    while (s.stampN < Math.min(due, s.stamps.length)) {
+      const [text, color] = s.stamps[s.stampN++];
+      const el = document.createElement('span');
+      el.textContent = text; el.style.background = color;
+      $('sfStamps').appendChild(el);
+      vibrate(25);
+    }
+  }
+  // 光：揭晓前是一团暗光，揭晓后亮起来；稀有以上加旋转的光芒
+  const lit = s.revealed ? 1 : 0.35, pulse = 1 + Math.sin(time * 6) * 0.08;
+  glow.visible = r >= 2 && a > 0.5;
+  rays.visible = r >= 4 && s.revealed;
+  for (const m of [glow, rays]) { m.position.copy(s.model.position); m.quaternion.copy(camera.quaternion); }
+  glow.scale.setScalar(s.size * (2.2 + r * 0.5) * pulse); glow.material.opacity = Math.min(0.55, 0.25 + r * 0.08) * lit;
+  rays.scale.setScalar(s.size * (3.5 + r) * pulse); rays.rotateZ(time * 0.6); rays.material.opacity = 0.38;
+  if (beam.visible) { beam.material.opacity = 0.55 * clamp(1.4 - s.t / (s.end * 0.6), 0, 1); beam.rotation.y = time; }
+  $('sfDim').style.opacity = (r >= 5 ? 0.72 : r >= 4 ? 0.4 : 0) * clamp(s.t / 0.4, 0, 1);
+  // 揭晓那一下的白闪，按时间淡出
+  const fl = s.revealed ? 1 - (s.t - s.reveal) / (0.25 + r * 0.09) : 0;
+  $('sfFlash').style.opacity = Math.max(0, fl) * (r >= 5 ? 1 : r >= 3 ? 0.75 : 0.3);
+  if (s.t >= s.end) finishShow();
+}
+function finishShow() {
+  const s = show;
+  if (!s) return;
+  scene.remove(s.model);
+  s.model.traverse((m) => { if (m.isMesh) m.geometry.dispose(); });
+  glow.visible = rays.visible = beam.visible = false;
+  $('showFx').style.display = 'none';
+  show = null;
+  showCard(false, s.cardHtml);
+}
+// 小鱼的演出随时能点掉；好鱼至少看到揭晓
+function skipShow() { if (show && (show.r <= 2 || show.revealed)) finishShow(); }
+
+// 体验台（测试用）：不用等口，直接拉一条指定档位的鱼
+function demoFight(kind) {
+  if (state !== S.IDLE) return;
+  let pt = null;
+  for (let d = 6; d <= 26 && !pt; d += 2) {
+    const x = player.position.x + Math.sin(yaw) * d, z = player.position.z + Math.cos(yaw) * d, w = waterAt(x, z);
+    if (w) pt = { x, z, w };
+  }
+  if (!pt) { toast('先走到水边、面朝水面，再点体验', 2600); return; }
+  const r = kind === 'big' ? 2 : Number(kind);
+  const roll = makeRoll(pickOne(FISH.filter((f) => f.rarity === r)), kind === 'big' ? 0.95 : rand(0.2, 0.6));
+  roll.w = pt.w; roll.demo = true;
+  riding = false;
+  bobPos.set(pt.x, 0.1, pt.z); cast.to.copy(bobPos);
+  bobber.visible = true; fishLine.visible = true;
+  wait = { roll, fakes: [], fakeUntil: -1, biteAt: 0, noBiteAt: Infinity, bell: false, starAt: Infinity, starRate: 0 };
+  startFight();
 }
 
 // 空军只从提竿之后算：提竿了却没把鱼拉上来（提早了、断线、脱钩、拉上来的是破烂）。
@@ -1291,6 +1495,7 @@ const MISS_TITLE = { shore: '抛歪了', nobite: '没口', late: '跑鱼了' };
 function fail(type, junkItem) {
   const counted = !!COUNTS_AS_SKUNK[type];
   if (counted) {
+    combo = 0;
     save.skunk++; save.streak++;
     save.maxStreak = Math.max(save.maxStreak, save.streak);
     const wk = thisWeek();
@@ -1615,6 +1820,8 @@ function renderEnv() {
     <div class="egrid">${[['', '实时'], ['6.4', '清晨'], ['12', '白天'], ['18.5', '傍晚'], ['23', '夜晚']].map(([v, l]) => btn('pvt', v, l, String(env.pvTime ?? '') === v)).join('')}</div>
     <div class="egrid" style="margin-top:6px">${[['', '实时'], ...Object.entries(WEATHER_NAME)].map(([v, l]) => btn('pvw', v, l, (env.pvWeather || '') === v)).join('')}</div>
     <div class="egrid" style="margin-top:6px">${[[0, '今天的钓点'], [1, '明天的'], [2, '后天的']].map(([v, l]) => btn('pvd', v, l, pvDay === v)).join('')}</div>
+    <div class="phead" style="margin-top:12px"><b>体验台</b>　面朝水面站好，点一下直接拉这一档的鱼，不计成绩</div>
+    <div class="egrid">${[[1, '普通'], [2, '常见'], [3, '少见'], [4, '稀有'], [5, '传说'], ['big', '巨物']].map(([v, l]) => `<button data-demo="${v}">${l}</button>`).join('')}</div>
     <button id="envClose">关闭</button>`;
 }
 function toggleEnv() {
@@ -1628,6 +1835,7 @@ $('envPanel').addEventListener('click', (e) => {
   if (!b) { if (e.target.id === 'envPanel') toggleEnv(); return; }
   if (b.id === 'envClose') { toggleEnv(); return; }
   const d = b.dataset;
+  if (d.demo !== undefined) { toggleEnv(); demoFight(d.demo); return; }
   if (d.prov !== undefined) {
     env.province = save.province = d.prov; save.provinceSet = true; persist();
     env.live = false; loadWeather();
@@ -1786,9 +1994,13 @@ function update(dt, time) {
       wantRod = 0.75 - fight.tension * 0.6;
       // 角色始终面向鱼
       yaw = angLerp(yaw, Math.atan2(bobPos.x - player.position.x, bobPos.z - player.position.z), 1 - Math.exp(-dt * 6));
-      setHint(tut() ? GUIDE.fight : isTouch ? '按住收线，松开放线，让指针待在绿区' : '按住空格收线，松开放线，让指针待在绿区');
-      actEl.textContent = '收线';
+      setHint(tut() ? GUIDE.fight : isTouch ? '连续点按收线：点得快线紧，点得慢线松，让指针待在绿区' : '连续敲空格或点鼠标收线：敲得快线紧，敲得慢线松');
+      actEl.textContent = '连点';
     }
+  } else if (state === S.SHOW) {
+    setHint('');
+    actEl.textContent = show && (show.r <= 2 || show.revealed) ? '跳过' : '…';
+    if (show) updateShow(dt, time);
   } else if (state === S.RESULT) {
     setHint('');
     actEl.textContent = '继续';
@@ -1805,6 +2017,10 @@ function update(dt, time) {
   const sw = moving && !aboard && !riding ? Math.sin(walkPhase) : 0;
   legL.rotation.x = sw * 0.7; legR.rotation.x = -sw * 0.7;
   armL.rotation.x = -sw * 0.5;
+  // 上鱼时的动作：好鱼举手欢呼，传说鱼被拽得往后一仰
+  const cheering = state === S.SHOW && show && show.t > SHOW_LEAP[show.r];
+  if (cheering && show.r >= 3) armL.rotation.x = -2.7 + Math.sin(time * 14) * 0.25;
+  player.rotation.x = lerp(player.rotation.x, cheering && show.r >= 5 ? -0.45 : 0, 1 - Math.exp(-dt * 8));
   // 渔船：人在船上时船跟着人走，货船开过来会把小船挤开
   if (aboard) {
     boatLimits(player.position);
@@ -1852,6 +2068,18 @@ function update(dt, time) {
     lineGeo.attributes.position.needsUpdate = true;
   }
 
+  // 水花：受重力下落的白点
+  if (spray.visible) {
+    sprayT += dt;
+    for (let i = 0; i < SPRAY_N; i++) {
+      sprayVel[i * 3 + 1] -= 9 * dt;
+      sprayPos[i * 3] += sprayVel[i * 3] * dt; sprayPos[i * 3 + 1] += sprayVel[i * 3 + 1] * dt; sprayPos[i * 3 + 2] += sprayVel[i * 3 + 2] * dt;
+    }
+    sprayGeo.attributes.position.needsUpdate = true;
+    spray.material.opacity = clamp(1.6 - sprayT, 0, 0.95);
+    if (sprayT > 1.7) spray.visible = false;
+  }
+
   // 涟漪
   for (const m of ripples) {
     const u = m.userData;
@@ -1865,8 +2093,9 @@ function update(dt, time) {
   // 镜头：钓鱼时转到角色身后，并把视线带向浮漂
   const fishing = lineOut || state === S.CHARGE;
   if (fishing) camYaw = angLerp(camYaw, yaw, 1 - Math.exp(-dt * 2.5));
-  const dist = portrait ? 9.5 : 7.5;
-  const height = portrait ? 6.8 : 4.4;
+  const showing = state === S.SHOW && show;
+  const dist = (portrait ? 9.5 : 7.5) * (showing ? 0.72 : 1); // 上鱼时镜头推近
+  const height = (portrait ? 6.8 : 4.4) * (showing ? 0.8 : 1);
   camTarget.set(
     player.position.x - Math.sin(camYaw) * dist,
     height,
@@ -1874,15 +2103,22 @@ function update(dt, time) {
   );
   camera.position.lerp(camTarget, 1 - Math.exp(-dt * 6));
   tmpV.set(player.position.x, 1.3, player.position.z);
-  if (state === S.CHARGE) {
+  if (showing) {
+    tmpV.copy(show.model.position); tmpV.y = Math.max(1.4, tmpV.y * 0.8);
+  } else if (state === S.CHARGE) {
     tmpV.x = lerp(tmpV.x, landMark.position.x, 0.45); tmpV.z = lerp(tmpV.z, landMark.position.z, 0.45); tmpV.y = 0.8;
   } else if (lineOut && state !== S.FLY) {
     tmpV.x = lerp(tmpV.x, bobPos.x, 0.45); tmpV.z = lerp(tmpV.z, bobPos.z, 0.45); tmpV.y = 0.8;
   } else {
     tmpV.x += Math.sin(camYaw) * 3; tmpV.z += Math.cos(camYaw) * 3;
   }
-  camLook.lerp(tmpV, 1 - Math.exp(-dt * 5));
+  camLook.lerp(tmpV, 1 - Math.exp(-dt * (showing ? 9 : 5)));
   camera.lookAt(camLook);
+  // 鱼落到手里那一下震屏，越重震得越厉害
+  if (showing) {
+    const k = show.shake * Math.exp(-Math.max(0, show.t - SHOW_LEAP[show.r]) * 5) * (show.t > SHOW_LEAP[show.r] ? 1 : 0);
+    camera.position.x += rand(-1, 1) * k; camera.position.y += rand(-1, 1) * k;
+  }
 }
 
 let last = performance.now();
@@ -1903,4 +2139,4 @@ requestAnimationFrame(frame);
 
 // 调试入口：控制台里可以看状态
 let simT = 0;
-window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, get stateT() { return stateT; }, set waitScale(v) { waitScale = v; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };
+window.__game = { step(dt) { simT += dt; update(dt, simT); renderer.render(scene, camera); }, get state() { return state; }, get fight() { return fight; }, get show() { return show; }, demoFight, get wait() { return wait; }, get aboard() { return aboard; }, get riding() { return riding; }, get stateT() { return stateT; }, set waitScale(v) { waitScale = v; }, setYaw(v) { yaw = v; camYaw = v; }, toggleBoat, act2Action, env, panel, rank, shopNear, applyGear, get gs() { return gs; }, landOK, waterAt, SPOTS, DOCKS, boat, save, player };

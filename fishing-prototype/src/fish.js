@@ -161,15 +161,14 @@ export function rollCatch(depth01, waterId = 'pond', spotId = null, bait = 0, mu
   const live = FISH.map((f) => [f, fishWeight(f, depth01, waterId, spotId, bait, mult)]).filter(([, w]) => w > 0);
   if (!live.length) return { kind: 'none' };
   const fish = pick(live, ([, w]) => w)[0];
-  const size01 = Math.pow(Math.random(), 2.2); // 大个体少见
+  return makeRoll(fish, Math.pow(Math.random(), 2.2)); // 大个体少见
+}
+
+// 指定鱼种和个头（0~1），生成这一条鱼的全部参数
+export function makeRoll(fish, size01) {
   const kg = fish.wMin + (fish.wMax - fish.wMin) * size01;
-  const cm = 38 * Math.cbrt(kg);
   return {
-    kind: 'fish',
-    fish,
-    kg,
-    cm,
-    size01,
+    kind: 'fish', fish, kg, cm: 38 * Math.cbrt(kg), size01,
     fakes: randInt(fish.fakes[0], fish.fakes[1]),
     window: fish.window,
     stamina: fish.stamina * (0.7 + 0.9 * size01) * (fish.rarity <= 2 ? 0.8 : 1), // 普通鱼拉得快一点，节奏不拖

@@ -114,6 +114,32 @@
   #fightTalk.pop { animation: talk .28s ease-out; }
   @keyframes talk { from { transform: scale(.8); opacity: 0; } 60% { transform: scale(1.08); } }
 
+  #marker.tap { animation: mtap .14s ease-out; }
+  @keyframes mtap { from { transform: scaleX(2.4); background: #fff; } }
+  #fight[data-act="surge"] #fightMsg { color: #e8573f; font-size: 15px; }
+  #fight[data-act="slack"] #fightMsg { color: #2f7f8f; font-size: 15px; }
+  #fight[data-act="surge"] { box-shadow: 0 0 0 3px #e8573f, 0 4px 18px rgba(0,0,0,.18); }
+  #fight[data-act="slack"] { box-shadow: 0 0 0 3px #3d8bfd, 0 4px 18px rgba(0,0,0,.18); }
+
+  /* 上鱼的演出 */
+  #showFx { position: fixed; inset: 0; z-index: 30; display: none; pointer-events: none; }
+  #sfDim { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 45%, rgba(10,14,20,0) 18%, rgba(10,14,20,.95) 75%); }
+  #sfFlash { position: absolute; inset: 0; opacity: 0; background: #fff; }
+  #sfText { position: absolute; left: 0; right: 0; top: calc(13% + var(--safe-t)); text-align: center; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+  #sfTag { display: none; padding: 3px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; text-shadow: none; }
+  #sfName { font-size: 46px; font-weight: 900; line-height: 1.25; letter-spacing: 2px; }
+  #sfName.pop { animation: sfpop .35s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes sfpop { from { transform: scale(.3); opacity: 0; } }
+  #sfKg { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; min-height: 34px; }
+  #sfStamps { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 16px; }
+  #sfStamps span { padding: 6px 14px; border-radius: 8px; font-size: 16px; font-weight: 800; text-shadow: none; transform: rotate(-4deg); border: 2px solid rgba(255,255,255,.85); animation: stamp .22s cubic-bezier(.2,1.8,.4,1); }
+  #sfStamps span:nth-child(even) { transform: rotate(3deg); }
+  @keyframes stamp { from { transform: scale(2.6) rotate(-14deg); opacity: 0; } }
+  #sfBig { display: none; font-size: 64px; font-weight: 900; color: #ffd23f; letter-spacing: 10px; text-shadow: 0 0 24px rgba(255,210,63,.9), 0 3px 0 #b7791f; animation: sfbig .6s cubic-bezier(.2,1.5,.4,1); }
+  @keyframes sfbig { from { transform: scale(3); opacity: 0; } }
+  #showFx[data-r="5"] #sfName { color: #ffe9a8; }
+  @media (max-width: 480px) { #sfName { font-size: 36px; } #sfBig { font-size: 46px; } }
+
   /* 摇杆 */
   #stickZone { position: fixed; left: 0; bottom: 0; width: 50vw; height: 48vh; }
   #stick {
@@ -348,6 +374,10 @@
 <div id="keys">WASD / 方向键 走动 · 空格 钓鱼 · E 骑车 / 上下船 / 进店 / 挂铃铛 · B 背包 · L 排行榜 · M 地图 · Esc 老板键</div>
 
 <div id="bigmap"><canvas id="bigmapCanvas"></canvas><p>灰色是还没去过的地方 · 黄点是已发现的隐藏钓点 · 点任意位置关闭</p></div>
+
+<div id="showFx"><div id="sfDim"></div><div id="sfFlash"></div>
+  <div id="sfText"><div id="sfBig">传　说</div><span id="sfTag"></span><div id="sfName"></div><div id="sfKg"></div><div id="sfStamps"></div></div>
+</div>
 
 <div id="card"><div class="box" id="cardBox"></div></div>
 
